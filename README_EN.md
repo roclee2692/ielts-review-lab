@@ -20,7 +20,8 @@ npm run dev
 Open <http://localhost:5173/ielts>.
 
 - Paste the passage or transcript and questions when available. Enter the key and your answers in the same box, for example `1 FALSE NG` or `2 two weeks | two week`. Save a set for reuse; when retaking it, enter only the new answers.
-- For a complete set, use the Sets view and label each entry with the same title plus its exact part, e.g. `Demo Test A Passage 1`, `Passage 2`, `Passage 3` (or Listening `Part 1` through `Part 4`). Sets uses the latest review for each numbered part. Do not use the module overview to check a retake's full-set score.
+- For a complete set, use the Sets view and label each entry with the same title plus its exact part, e.g. `Demo Test A Passage 1`, `Passage 2`, `Passage 3` (or Listening `Part 1` through `Part 4`). Sets uses the latest review for each numbered part. Do not use the module overview to check a retake's full-set score. Reading uses the Academic conversion: if all parts are present with 37–40 recorded questions, the estimate uses the raw number correct without scaling to 40. This is not an official score.
+- When comparing passages with the reading-method trend view, record both figures explicitly: missed answer sentences on the first pass and unproductive rereads. Blank entries count as zero, and early and recent windows can overlap with short histories.
 - The full Writing mock's approximate combined counter includes the separators. Count the two response bodies separately, excluding labels: [IELTS Academic requires](https://ielts.org/take-a-test/test-types/ielts-academic-test/ielts-academic-format-writing) at least 150 words for Task 1 and 250 for Task 2.
 - Without an API key, use rule-based checking and clearly labelled mock feedback. For real feedback, configure a compatible provider and check the material in the request preview. Provider access, costs and browser compatibility vary.
 
