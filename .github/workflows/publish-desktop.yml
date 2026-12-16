@@ -1,0 +1,59 @@
+name: Publish verified desktop installers
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Desktop run ID
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+      BUILD: ${{ inputs.run_id }}
+    steps:
+      - name: Validate release source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GH_REPO/actions/runs/$BUILD")
+          jq -e '.path==".github/workflows/desktop.yml" and .event=="push" and .conclusion=="success"' <<<"$run"
+          tag=$(jq -r .head_branch <<<"$run")
+          [[ "$tag" =~ ^v0\.8\.[0-9]+$ ]]
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$(jq -r .head_sha <<<"$run")"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Check four files and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd installers
+          version=${TAG#v}
+          prefix=IELTS-Review-Lab-$version
+          files=("$prefix-mac-arm64.dmg" "$prefix-mac-x64.dmg" "$prefix-linux-x64.AppImage" "$prefix-win-x64.exe")
+          for f in "${files[@]}"; do
+            test -f "$f" && test ! -L "$f" && test "$(stat -c%s "$f")" -gt 10000000 || exit 1
+            file "$f"
+          done
+          grep -q 'koly' <(tail -c 512 "$prefix-mac-arm64.dmg" | head -c 4)
+          grep -q 'koly' <(tail -c 512 "$prefix-mac-x64.dmg" | head -c 4)
+          test "$(head -c 2 "$prefix-win-x64.exe")" = MZ
+          test "$(head -c 4 "$prefix-linux-x64.AppImage" | tail -c 3)" = ELF
+          sha256sum "${files[@]}" | tee SHA256SUMS.txt
+          gh release create "$TAG" --verify-tag --draft --title "IELTS Review Lab $TAG · 伴随练习与复盘" --notes "三端社区版，支持阅读、听力、作文计时，按段录入成绩与错因，复盘自动保存，重启按最后保存点暂停。复制给 AI 只写入剪贴板。无个人记录、九分学长联动或配套真题包。社区版独立存储，不自动迁移旧版。macOS 按芯片选 arm64 或 x64，Windows 选 exe，Linux 选 AppImage。未提供开发者证书签名或 Apple 公证，系统可能阻止运行。下载后请核对 SHA256SUMS.txt。" "${files[@]}" SHA256SUMS.txt
+          test "$(gh release view "$TAG" --json assets --jq '.assets | length')" = 5
+          gh release edit "$TAG" --draft=false
