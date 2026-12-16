@@ -44,7 +44,7 @@ jobs:
           cd installers
           version=${TAG#v}
           prefix=IELTS-Review-Lab-$version
-          files=("$prefix-mac-arm64.dmg" "$prefix-mac-x64.dmg" "$prefix-linux-x64.AppImage" "$prefix-win-x64.exe")
+          files=("$prefix-mac-arm64.dmg" "$prefix-mac-x64.dmg" "$prefix-linux-x86_64.AppImage" "$prefix-win-x64.exe")
           for f in "${files[@]}"; do
             test -f "$f" && test ! -L "$f" && test "$(stat -c%s "$f")" -gt 10000000 || exit 1
             file "$f"
@@ -52,7 +52,7 @@ jobs:
           grep -q 'koly' <(tail -c 512 "$prefix-mac-arm64.dmg" | head -c 4)
           grep -q 'koly' <(tail -c 512 "$prefix-mac-x64.dmg" | head -c 4)
           test "$(head -c 2 "$prefix-win-x64.exe")" = MZ
-          test "$(head -c 4 "$prefix-linux-x64.AppImage" | tail -c 3)" = ELF
+          test "$(head -c 4 "$prefix-linux-x86_64.AppImage" | tail -c 3)" = ELF
           sha256sum "${files[@]}" | tee SHA256SUMS.txt
           gh release create "$TAG" --verify-tag --draft --title "IELTS Review Lab $TAG · 伴随练习与复盘" --notes "三端社区版，支持阅读、听力、作文计时，按段录入成绩与错因，复盘自动保存，重启按最后保存点暂停。复制给 AI 只写入剪贴板。无个人记录、九分学长联动或配套真题包。社区版独立存储，不自动迁移旧版。macOS 按芯片选 arm64 或 x64，Windows 选 exe，Linux 选 AppImage。未提供开发者证书签名或 Apple 公证，系统可能阻止运行。下载后请核对 SHA256SUMS.txt。" "${files[@]}" SHA256SUMS.txt
           test "$(gh release view "$TAG" --json assets --jq '.assets | length')" = 5
