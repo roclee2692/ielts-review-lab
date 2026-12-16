@@ -1,0 +1,19 @@
+{
+  "name": "ielts-review-lab-desktop",
+  "version": "0.8.0",
+  "description": "Local IELTS practice, timing and review",
+  "author": "IELTS Review Lab contributors",
+  "license": "MIT",
+  "main": "main.cjs",
+  "build": {
+    "appId": "studio.ieltsreviewlab.community",
+    "productName": "IELTS Review Lab Community",
+    "electronVersion": "45.7.0",
+    "files": ["dist/**/*","main.cjs","preload.cjs"],
+    "artifactName": "IELTS-Review-Lab-${version}-${os}-${arch}.${ext}",
+    "directories": {"output": "release"},
+    "mac": {"target":"dmg","identity":null},
+    "win": {"target":"nsis"},
+    "linux": {"target":"AppImage","category":"Education"}
+  }
+}

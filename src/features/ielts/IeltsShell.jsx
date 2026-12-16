@@ -4,6 +4,8 @@ import { useIelts } from './context/IeltsContext.jsx'
 import { Badge } from './components/ui.jsx'
 
 const NAV_ITEMS = [
+  { href: '/ielts/companion', label: '伴随模式', icon: '◷' },
+
   { href: '/ielts', label: '总览', icon: '◎' },
   { href: '/ielts/methods', label: '做题方法', icon: 'M' },
   { href: '/ielts/reading', label: '阅读复盘', icon: 'R' },

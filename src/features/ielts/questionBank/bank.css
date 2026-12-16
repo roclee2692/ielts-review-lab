@@ -1,0 +1,61 @@
+.qb{font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+.qb header,.qb-tools,.qb-list label{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.qb header{justify-content:space-between}
+.qb h1{font-weight:750;font-size:26px;letter-spacing:-.035em}
+.qb h2{font-weight:650;font-size:19px;margin:16px 0}
+.qb small,.qb a,.qb summary{color:var(--color-accent);font-weight:600}
+.qb small{letter-spacing:.12em}
+.qb a{text-decoration:underline;text-underline-offset:4px}
+.qb p,.qb details{margin:12px 0;color:var(--color-fg-muted)}
+.qb button,.qb input:not([type=radio],[type=checkbox]){border:1px solid var(--color-border-soft);border-radius:10px;padding:9px 13px;background:var(--color-bg-elev);max-width:100%}
+.qb button,.qb summary,.qb label{cursor:pointer}
+.qb button:disabled{opacity:.5;cursor:default}
+.qb button:hover,.qb button[aria-pressed=true],.qb-feedback{background:var(--color-accent-soft);color:var(--color-accent)}
+.qb button.qb-primary{background:#176454;color:#fff;font-weight:650}
+.qb input[type=number]{width:78px}
+.qb input{accent-color:#238871}
+.qb-card{background:var(--color-bg-elev);padding:20px;border:1px solid var(--color-border-soft);border-radius:18px;margin-bottom:16px;min-width:0}
+.qb-list{max-height:46vh;overflow:auto}
+.qb-list label{margin:0;padding:12px 6px;border-top:1px solid var(--color-border-soft)}
+.qb-list label:hover{background:var(--color-accent-soft)}
+.qb-list span{margin-left:auto}
+.qb-columns{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.qb-columns>.qb-card{max-height:68vh;overflow:auto}
+.qb-text{font:18px/1.85 Georgia,serif;white-space:pre-wrap;margin-bottom:16px}
+.qb fieldset{min-width:0;padding:12px 0 20px}
+.qb legend{font-size:16px;font-weight:550}
+.qb fieldset label{display:block;margin:5px 0}
+.qb fieldset input:not([type=radio],[type=checkbox]){width:100%}
+.qb-feedback{border-radius:8px;padding:10px;margin-top:8px}
+@media(max-width:780px){.qb-columns{display:block}.qb-columns article.qb-card{max-height:38vh}.qb-card{padding:14px}}
+.qb audio{width:100%;margin:8px 0 16px}
+.qb-chips,.qb-slot{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.qb-chips button{cursor:grab;background:var(--color-accent-soft);border:1px solid var(--color-accent-border)}
+.qb-chips button[aria-pressed=true]{background:#176454;color:white}
+.qb-slot button:first-child{flex:1;border:1px dashed var(--color-accent);text-align:left}
+.qb-slot button.over{background:var(--color-accent-soft);outline:2px solid var(--color-accent)}
+.qb button.qb-line{display:block;width:100%;margin:7px 0;text-align:left}
+.qb blockquote{border-left:3px solid var(--color-accent);padding:6px 12px;color:var(--color-fg);margin:10px 0}
+.qb mark{background:#ffedb3;color:#312302}
+.qb mark strong{background:#ffd45a}
+.qb-divider{display:none}
+@media(min-width:781px){
+.qb-columns{grid-template-columns:calc(var(--split) - 9px) 18px minmax(0,1fr);gap:0}
+.qb-divider{display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none}
+.qb-divider:after{content:"";width:5px;height:50px;border-radius:8px;background:var(--color-border-soft)}
+.qb-divider:hover:after,.qb-divider:focus:after{background:var(--color-accent)}
+}
+.companion textarea,.review-panel textarea{width:100%;border:1px solid var(--color-border-soft);border-radius:8px;padding:10px}
+.companion.pinned,.review-panel{position:fixed;inset:0;z-index:10000;background:var(--color-bg-elev);overflow:auto;padding:14px}
+.review-panel{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:10px;background:#fff;color:#202531;font:16px/1.65 -apple-system,sans-serif}
+.qb .review-panel button{background:#f3f5f8;border:1px solid #d9dfe6;color:#24324a;padding:5px 10px}
+.review-panel .workspace{display:grid;grid-template-columns:40% 1fr;gap:8px;min-height:0;background:#e3e6eb}
+.review-panel .workspace>div{background:white;overflow:auto;padding:14px;min-width:0}
+.review-panel .workspace>div:last-child{display:grid;grid-template-rows:38% 1fr;gap:8px}
+.review-panel section{overflow:auto;border-bottom:1px solid #ddd;padding:8px}
+.qb .review-panel button.ok{background:#e5f8ed;color:#086744}
+.qb .review-panel button.bad{background:#fff0f3;color:#c22644}
+.review-panel button[aria-pressed=true]{outline:2px solid #357edb}
+.review-panel nav{display:flex;flex-wrap:wrap;gap:5px}
+.review-panel b{color:#1261a1}
+.review-panel mark{background:#ffeab5}

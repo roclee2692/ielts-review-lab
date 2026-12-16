@@ -1,3 +1,5 @@
+import PracticePlan from './questionBank/PracticePlan.jsx'
+
 import { useLocation } from 'react-router-dom'
 import { IeltsProvider } from './context/IeltsContext.jsx'
 import IeltsShell from './IeltsShell.jsx'
@@ -16,6 +18,8 @@ import DictationPage from './pages/DictationPage.jsx'
 import { EmptyState } from './components/ui.jsx'
 
 const PAGES = {
+  '/ielts/companion': PracticePlan,
+
   '/ielts': DashboardPage,
   '/ielts/reading': ReadingPage,
   '/ielts/listening': ListeningPage,

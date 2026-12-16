@@ -1,0 +1,40 @@
+name: Desktop
+on:
+  push:
+    tags: ['v0.8.*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-latest, args: '--mac --arm64 --x64', name: mac}
+          - {os: ubuntu-latest, args: '--linux --x64', name: linux}
+          - {os: windows-latest, args: '--win --x64', name: win}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build -- --base ./ --outDir desktop/dist
+      - run: npx --yes electron-builder@26.18.0 ${{ matrix.args }} --publish never
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.exe
+            desktop/release/*.AppImage
