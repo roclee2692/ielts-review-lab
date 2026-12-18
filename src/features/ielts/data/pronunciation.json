@@ -1,0 +1,1053 @@
+{
+  "topics": [
+    {
+      "title": "弱元音省略",
+      "note": "先听重音，再找紧接的辅音。dictionary 的 n 后直接接 r。保留仍发音的弱元音，别按拼写逐个补音。",
+      "links": [
+        0,
+        1
+      ],
+      "sections": [
+        {
+          "label": "-ary · -ery · -ory",
+          "columns": [
+            "单词",
+            "英式",
+            "美式"
+          ],
+          "rows": [
+            [
+              "dictionary",
+              "/ˈdɪkʃənri/",
+              "/ˈdɪkʃəneri/"
+            ],
+            [
+              "secretary",
+              "/ˈsekrətri/",
+              "/ˈsekrəteri/"
+            ],
+            [
+              "military",
+              "/ˈmɪlɪtri/",
+              "/ˈmɪlɪteri/"
+            ],
+            [
+              "laboratory",
+              "/ləˈbɒrətri/",
+              "/ˈlæbrəˌtɔːri/"
+            ],
+            [
+              "ordinary",
+              "/ˈɔːdɪnri/",
+              "/ˈɔːrdɪneri/"
+            ],
+            [
+              "secondary",
+              "/ˈsekəndri/",
+              "/ˈsekənderi/"
+            ],
+            [
+              "category",
+              "/ˈkætɪɡri/",
+              "/ˈkætɪɡɔːri/"
+            ]
+          ]
+        },
+        {
+          "label": "省略与保留",
+          "columns": [
+            "单词",
+            "英式参考读法",
+            "美式参考读法"
+          ],
+          "rows": [
+            [
+              "battery",
+              "/ˈbætri/（省音变体）",
+              "/ˈbæɾɚi/"
+            ],
+            [
+              "factory",
+              "/ˈfæktri/",
+              "/ˈfæktəri/"
+            ],
+            [
+              "temporary",
+              "/ˈtemprəri/",
+              "/ˈtempəˌreri/"
+            ],
+            [
+              "primary",
+              "/ˈpraɪməri/",
+              "/ˈpraɪmeri/"
+            ],
+            [
+              "library",
+              "/ˈlaɪbrəri/",
+              "/ˈlaɪbreri/"
+            ],
+            [
+              "century",
+              "/ˈsentʃəri/",
+              "/ˈsentʃəri/"
+            ],
+            [
+              "memory",
+              "/ˈmeməri/",
+              "/ˈmeməri/"
+            ],
+            [
+              "history",
+              "/ˈhɪstri/（省音变体）",
+              "/ˈhɪstəri/"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "R 音与连接",
+      "note": "先听单词结尾，再听它接元音的变化。把 car 和 car engine 连起来听，留意连接处的 r。",
+      "links": [
+        3,
+        10
+      ],
+      "sections": [
+        {
+          "label": "元音后的 R",
+          "columns": [
+            "单词",
+            "英式",
+            "美式"
+          ],
+          "rows": [
+            [
+              "car 汽车",
+              "/kɑː/",
+              "/kɑːr/"
+            ],
+            [
+              "card 卡片",
+              "/kɑːd/",
+              "/kɑːrd/"
+            ],
+            [
+              "park 公园",
+              "/pɑːk/",
+              "/pɑːrk/"
+            ],
+            [
+              "course 课程",
+              "/kɔːs/",
+              "/kɔːrs/"
+            ],
+            [
+              "bird 鸟",
+              "/bɜːd/",
+              "/bɝːd/"
+            ],
+            [
+              "nurse 护士",
+              "/nɜːs/",
+              "/nɝːs/"
+            ],
+            [
+              "teacher 老师",
+              "/ˈtiːtʃə/",
+              "/ˈtiːtʃɚ/"
+            ],
+            [
+              "here 这里",
+              "/hɪə/",
+              "/hɪr/"
+            ],
+            [
+              "there 那里",
+              "/ðeə/",
+              "/ðer/"
+            ],
+            [
+              "tour 旅行",
+              "/tʊə/ 或 /tɔː/",
+              "/tʊr/"
+            ],
+            [
+              "carbon 碳",
+              "/ˈkɑːbən/",
+              "/ˈkɑːrbən/"
+            ],
+            [
+              "cabin 小木屋",
+              "/ˈkæbɪn/",
+              "/ˈkæbɪn/"
+            ],
+            [
+              "cycle 循环",
+              "/ˈsaɪkəl/",
+              "/ˈsaɪkəl/"
+            ],
+            [
+              "circle 圆圈",
+              "/ˈsɜːkəl/",
+              "/ˈsɝːkəl/"
+            ],
+            [
+              "corporate 企业的",
+              "/ˈkɔːpərət/",
+              "/ˈkɔːrpərət/"
+            ]
+          ]
+        },
+        {
+          "label": "连接 R",
+          "columns": [
+            "表达",
+            "英式发音"
+          ],
+          "rows": [
+            [
+              "far",
+              "/fɑː/"
+            ],
+            [
+              "far away",
+              "/fɑːr əˈweɪ/"
+            ],
+            [
+              "car",
+              "/kɑː/"
+            ],
+            [
+              "car engine",
+              "/kɑːr ˈendʒɪn/"
+            ],
+            [
+              "teacher",
+              "/ˈtiːtʃə/"
+            ],
+            [
+              "teacher of English",
+              "/ˈtiːtʃər əv ˈɪŋɡlɪʃ/"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "长短元音",
+      "note": "比较 /ɑː/ 和 /æ/。英格兰北部、南部及澳大利亚各地有差异，注意音质和长度。",
+      "links": [
+        4
+      ],
+      "sections": [
+        {
+          "label": "TRAP 与 BATH",
+          "columns": [
+            "单词",
+            "英式",
+            "美式"
+          ],
+          "rows": [
+            [
+              "can't",
+              "/kɑːnt/",
+              "/kænt/"
+            ],
+            [
+              "bath",
+              "/bɑːθ/",
+              "/bæθ/"
+            ],
+            [
+              "path",
+              "/pɑːθ/",
+              "/pæθ/"
+            ],
+            [
+              "class",
+              "/klɑːs/",
+              "/klæs/"
+            ],
+            [
+              "glass",
+              "/ɡlɑːs/",
+              "/ɡlæs/"
+            ],
+            [
+              "last",
+              "/lɑːst/",
+              "/læst/"
+            ],
+            [
+              "fast",
+              "/fɑːst/",
+              "/fæst/"
+            ],
+            [
+              "ask",
+              "/ɑːsk/",
+              "/æsk/"
+            ],
+            [
+              "dance",
+              "/dɑːns/",
+              "/dæns/"
+            ],
+            [
+              "plant",
+              "/plɑːnt/",
+              "/plænt/"
+            ],
+            [
+              "sample",
+              "/ˈsɑːmpəl/",
+              "/ˈsæmpəl/"
+            ],
+            [
+              "example",
+              "/ɪɡˈzɑːmpəl/",
+              "/ɪɡˈzæmpəl/"
+            ],
+            [
+              "half",
+              "/hɑːf/",
+              "/hæf/"
+            ],
+            [
+              "chance",
+              "/tʃɑːns/",
+              "/tʃæns/"
+            ],
+            [
+              "answer",
+              "/ˈɑːnsə/",
+              "/ˈænsər/"
+            ],
+            [
+              "aunt",
+              "/ɑːnt/",
+              "/ænt/ 或 /ɑːnt/"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "短 O 与相近音",
+      "note": "比较 /ɒ/、/ɑː/ 和 /ɔː/。把 boss 与 bus、cost 与 coast、cotton 与 curtain 分开听。部分口音存在 cot 与 caught 合流。",
+      "links": [
+        2
+      ],
+      "sections": [
+        {
+          "label": "英美元音对照",
+          "columns": [
+            "单词",
+            "英式",
+            "常见美式"
+          ],
+          "rows": [
+            [
+              "hot",
+              "/hɒt/",
+              "/hɑːt/"
+            ],
+            [
+              "shop",
+              "/ʃɒp/",
+              "/ʃɑːp/"
+            ],
+            [
+              "stop",
+              "/stɒp/",
+              "/stɑːp/"
+            ],
+            [
+              "box",
+              "/bɒks/",
+              "/bɑːks/"
+            ],
+            [
+              "clock",
+              "/klɒk/",
+              "/klɑːk/"
+            ],
+            [
+              "job",
+              "/dʒɒb/",
+              "/dʒɑːb/"
+            ],
+            [
+              "rock",
+              "/rɒk/",
+              "/rɑːk/"
+            ],
+            [
+              "college",
+              "/ˈkɒlɪdʒ/",
+              "/ˈkɑːlɪdʒ/"
+            ],
+            [
+              "cotton",
+              "/ˈkɒtən/",
+              "/ˈkɑːtən/"
+            ],
+            [
+              "boss",
+              "/bɒs/",
+              "/bɑːs/"
+            ],
+            [
+              "cost",
+              "/kɒst/",
+              "/kɑːst/ 或 /kɔːst/"
+            ],
+            [
+              "dog",
+              "/dɒɡ/",
+              "/dɑːɡ/ 或 /dɔːɡ/"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "双元音",
+      "note": "留意 /əʊ/ 和 /oʊ/ 的起点。这里的 /ə/ 属于双元音，不能直接删去。澳音起点也可能不同。",
+      "links": [
+        2
+      ],
+      "sections": [
+        {
+          "label": "GOAT 元音",
+          "columns": [
+            "单词",
+            "英式",
+            "美式"
+          ],
+          "rows": [
+            [
+              "go",
+              "/ɡəʊ/",
+              "/ɡoʊ/"
+            ],
+            [
+              "home",
+              "/həʊm/",
+              "/hoʊm/"
+            ],
+            [
+              "boat",
+              "/bəʊt/",
+              "/boʊt/"
+            ],
+            [
+              "coast",
+              "/kəʊst/",
+              "/koʊst/"
+            ],
+            [
+              "loan",
+              "/ləʊn/",
+              "/loʊn/"
+            ],
+            [
+              "road",
+              "/rəʊd/",
+              "/roʊd/"
+            ],
+            [
+              "phone",
+              "/fəʊn/",
+              "/foʊn/"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "T 音与连读",
+      "note": "[ɾ] 是一次很快的轻触，[ʔ] 是短暂的喉部闭塞。澳音也有闪音。连读时辅音不完全释放和省略要分开判断。",
+      "links": [
+        5,
+        6,
+        10
+      ],
+      "sections": [
+        {
+          "label": "闪音",
+          "columns": [
+            "单词",
+            "英式",
+            "美式闪音读法"
+          ],
+          "rows": [
+            [
+              "water",
+              "/ˈwɔːtə/",
+              "[ˈwɑɾɚ]"
+            ],
+            [
+              "better",
+              "/ˈbetə/",
+              "[ˈbeɾɚ]"
+            ],
+            [
+              "city",
+              "/ˈsɪti/",
+              "[ˈsɪɾi]"
+            ],
+            [
+              "later",
+              "/ˈleɪtə/",
+              "[ˈleɪɾɚ]"
+            ],
+            [
+              "meeting",
+              "/ˈmiːtɪŋ/",
+              "[ˈmiɾɪŋ]"
+            ],
+            [
+              "battery",
+              "/ˈbætri/（省音变体）",
+              "[ˈbæɾɚi]"
+            ],
+            [
+              "computer",
+              "/kəmˈpjuːtə/",
+              "[kəmˈpjuɾɚ]"
+            ],
+            [
+              "pretty",
+              "/ˈprɪti/",
+              "[ˈprɪɾi]"
+            ],
+            [
+              "writing",
+              "/ˈraɪtɪŋ/",
+              "[ˈraɪɾɪŋ]"
+            ]
+          ]
+        },
+        {
+          "label": "喉塞音",
+          "columns": [
+            "单词",
+            "可能的自然语音"
+          ],
+          "rows": [
+            [
+              "football",
+              "[ˈfʊʔbɔːl]"
+            ],
+            [
+              "button",
+              "[ˈbʌʔn̩]"
+            ],
+            [
+              "mountain",
+              "[ˈmaʊnʔn̩]"
+            ],
+            [
+              "little",
+              "[ˈlɪʔl̩]"
+            ],
+            [
+              "at night",
+              "[əʔ naɪt]"
+            ]
+          ]
+        },
+        {
+          "label": "不完全爆破与省略",
+          "columns": [
+            "表达",
+            "可能的变化"
+          ],
+          "rows": [
+            [
+              "corporate loan",
+              "t 不完全释放"
+            ],
+            [
+              "next week",
+              "辅音群简化"
+            ],
+            [
+              "last summer",
+              "t 省略"
+            ],
+            [
+              "child seat",
+              "d 省略或弱化"
+            ],
+            [
+              "old man",
+              "d 省略"
+            ],
+            [
+              "first time",
+              "相邻辅音简化"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "/j/ 的变化",
+      "note": "Tuesday 可听到 /tj/、/tʃ/ 或 /t/，duty 对应 /dj/、/dʒ/ 或 /d/。现代英音也有合并。澳式栏用宽式标音，突出辅音差别。",
+      "links": [
+        7,
+        2
+      ],
+      "sections": [
+        {
+          "label": "保留 · 合并 · 省略",
+          "columns": [
+            "单词",
+            "传统英式",
+            "常见澳式",
+            "常见美式"
+          ],
+          "rows": [
+            [
+              "Tuesday",
+              "/ˈtjuːzdeɪ/",
+              "/ˈtʃuːzdeɪ/",
+              "/ˈtuːzdeɪ/"
+            ],
+            [
+              "tune",
+              "/tjuːn/",
+              "/tʃuːn/",
+              "/tuːn/"
+            ],
+            [
+              "tube",
+              "/tjuːb/",
+              "/tʃuːb/",
+              "/tuːb/"
+            ],
+            [
+              "duty",
+              "/ˈdjuːti/",
+              "/ˈdʒuːti/",
+              "/ˈduːti/"
+            ],
+            [
+              "due",
+              "/djuː/",
+              "/dʒuː/",
+              "/duː/"
+            ],
+            [
+              "dune",
+              "/djuːn/",
+              "/dʒuːn/",
+              "/duːn/"
+            ],
+            [
+              "tutor",
+              "/ˈtjuːtə/",
+              "/ˈtʃuːtə/",
+              "/ˈtuːtər/"
+            ],
+            [
+              "new",
+              "/njuː/",
+              "/njuː/",
+              "/nuː/"
+            ],
+            [
+              "news",
+              "/njuːz/",
+              "/njuːz/",
+              "/nuːz/"
+            ],
+            [
+              "student",
+              "/ˈstjuːdənt/",
+              "/ˈstjuːdənt/",
+              "/ˈstuːdənt/"
+            ],
+            [
+              "produce（动词）",
+              "/prəˈdjuːs/",
+              "/prəˈdʒuːs/",
+              "/prəˈduːs/"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "单词重音",
+      "note": "先找最突出的音节，再还原整词。address 此处比较名词读法，动词通常重读第二音节。",
+      "links": [
+        2
+      ],
+      "sections": [
+        {
+          "label": "重音位置",
+          "columns": [
+            "单词",
+            "英式",
+            "美式"
+          ],
+          "rows": [
+            [
+              "advertisement",
+              "/ədˈvɜːtɪsmənt/",
+              "/ˌædvərˈtaɪzmənt/"
+            ],
+            [
+              "laboratory",
+              "/ləˈbɒrətri/",
+              "/ˈlæbrəˌtɔːri/"
+            ],
+            [
+              "address（名词）",
+              "/əˈdres/",
+              "/ˈædres/"
+            ],
+            [
+              "garage",
+              "/ˈɡærɑːʒ/ 或 /ˈɡærɪdʒ/",
+              "/ɡəˈrɑːʒ/"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "特殊读法",
+      "note": "比较整个词的节奏和起始辅音。铝的英美拼写也不同，听写按所选口音显示目标拼写。",
+      "links": [
+        2
+      ],
+      "sections": [
+        {
+          "label": "常见差异",
+          "columns": [
+            "单词",
+            "英式",
+            "美式"
+          ],
+          "rows": [
+            [
+              "schedule 日程",
+              "/ˈʃedjuːl/ 或 /ˈʃedʒuːl/",
+              "/ˈskedʒuːl/"
+            ],
+            [
+              "leisure 休闲",
+              "/ˈleʒə/",
+              "/ˈliːʒər/"
+            ],
+            [
+              "tomato 番茄",
+              "/təˈmɑːtəʊ/",
+              "/təˈmeɪtoʊ/"
+            ],
+            [
+              "mobile 移动的",
+              "/ˈməʊbaɪl/",
+              "/ˈmoʊbəl/"
+            ],
+            [
+              "privacy 隐私",
+              "/ˈprɪvəsi/",
+              "/ˈpraɪvəsi/"
+            ],
+            [
+              "process 过程",
+              "/ˈprəʊses/",
+              "/ˈprɑːses/"
+            ],
+            [
+              "herb 草本植物",
+              "/hɜːb/",
+              "/ɝːb/"
+            ],
+            [
+              "route 路线",
+              "/ruːt/",
+              "/ruːt/ 或 /raʊt/"
+            ],
+            [
+              "vitamin 维生素",
+              "/ˈvɪtəmɪn/",
+              "/ˈvaɪtəmɪn/"
+            ],
+            [
+              "aluminium / aluminum 铝",
+              "/ˌæljəˈmɪniəm/",
+              "/əˈluːmɪnəm/"
+            ],
+            [
+              "Z 字母",
+              "/zed/",
+              "/ziː/"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "自然语速压缩",
+      "note": "先数听到的节拍。辅音下的小竖线表示辅音自身成节。元音平滑化有多种程度，不能只凭漏听 towel 就断定发生了省音。",
+      "links": [
+        1,
+        8,
+        9
+      ],
+      "sections": [
+        {
+          "label": "压缩读法",
+          "columns": [
+            "单词",
+            "压缩读法",
+            "音节数"
+          ],
+          "rows": [
+            [
+              "battery",
+              "/ˈbætri/",
+              "2"
+            ],
+            [
+              "history",
+              "/ˈhɪstri/",
+              "2"
+            ],
+            [
+              "factory",
+              "/ˈfæktri/",
+              "2"
+            ],
+            [
+              "every",
+              "/ˈevri/",
+              "2"
+            ],
+            [
+              "family",
+              "/ˈfæmli/",
+              "2"
+            ],
+            [
+              "interesting",
+              "/ˈɪntrəstɪŋ/",
+              "3"
+            ],
+            [
+              "temperature",
+              "/ˈtemprətʃə/",
+              "3"
+            ],
+            [
+              "vegetable",
+              "/ˈvedʒtəbəl/",
+              "3"
+            ],
+            [
+              "comfortable",
+              "/ˈkʌmftəbəl/",
+              "3"
+            ],
+            [
+              "different",
+              "/ˈdɪfrənt/",
+              "2"
+            ],
+            [
+              "camera",
+              "/ˈkæmrə/",
+              "2"
+            ],
+            [
+              "chocolate",
+              "/ˈtʃɒklət/",
+              "2"
+            ],
+            [
+              "restaurant",
+              "/ˈrestrɒnt/",
+              "2"
+            ],
+            [
+              "memory",
+              "/ˈmemri/",
+              "2"
+            ],
+            [
+              "national",
+              "/ˈnæʃnəl/",
+              "2"
+            ],
+            [
+              "especially",
+              "/ɪˈspeʃli/",
+              "3"
+            ],
+            [
+              "generally",
+              "/ˈdʒenrəli/",
+              "3"
+            ],
+            [
+              "actually",
+              "/ˈæktʃəli/",
+              "3"
+            ],
+            [
+              "practically",
+              "/ˈpræktɪkli/",
+              "3"
+            ]
+          ]
+        },
+        {
+          "label": "音节辅音",
+          "columns": [
+            "单词",
+            "可能的实际语音"
+          ],
+          "rows": [
+            [
+              "little",
+              "[ˈlɪtl̩]"
+            ],
+            [
+              "table",
+              "[ˈteɪbl̩]"
+            ],
+            [
+              "people",
+              "[ˈpiːpl̩]"
+            ],
+            [
+              "bottle",
+              "[ˈbɒtl̩]"
+            ],
+            [
+              "possible",
+              "[ˈpɒsəbl̩]"
+            ],
+            [
+              "button",
+              "[ˈbʌtn̩]"
+            ],
+            [
+              "cotton",
+              "[ˈkɒtn̩]"
+            ],
+            [
+              "garden",
+              "[ˈɡɑːdn̩]"
+            ],
+            [
+              "lesson",
+              "[ˈlesn̩]"
+            ],
+            [
+              "sudden",
+              "[ˈsʌdn̩]"
+            ]
+          ]
+        },
+        {
+          "label": "元音平滑化",
+          "columns": [
+            "单词",
+            "常见英式音标"
+          ],
+          "rows": [
+            [
+              "hour",
+              "/aʊə/"
+            ],
+            [
+              "power",
+              "/paʊə/"
+            ],
+            [
+              "flower",
+              "/flaʊə/"
+            ],
+            [
+              "tower",
+              "/taʊə/"
+            ],
+            [
+              "towel",
+              "/ˈtaʊəl/"
+            ],
+            [
+              "fire",
+              "/faɪə/"
+            ],
+            [
+              "higher",
+              "/ˈhaɪə/"
+            ],
+            [
+              "player",
+              "/ˈpleɪə/"
+            ],
+            [
+              "layer",
+              "/ˈleɪə/"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "queries": [
+    [
+      "元音省略",
+      "British English schwa deletion"
+    ],
+    [
+      "音节压缩",
+      "English syllable reduction"
+    ],
+    [
+      "英美澳口音",
+      "British vs American vs Australian pronunciation"
+    ],
+    [
+      "R 音",
+      "Rhotic vs non-rhotic accents"
+    ],
+    [
+      "长短元音",
+      "TRAP BATH split"
+    ],
+    [
+      "美式闪音",
+      "American English flap T"
+    ],
+    [
+      "喉塞音",
+      "British English glottal stop"
+    ],
+    [
+      "Tuesday 发音差异",
+      "Yod dropping and yod coalescence"
+    ],
+    [
+      "音节辅音",
+      "Syllabic consonants"
+    ],
+    [
+      "元音平滑化",
+      "British English vowel smoothing"
+    ],
+    [
+      "连读与省音",
+      "Connected speech and elision"
+    ]
+  ]
+}

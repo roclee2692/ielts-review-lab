@@ -2,9 +2,7 @@ import { useState } from 'react'
 import { useIelts } from '../context/IeltsContext.jsx'
 import { testProviderConnection } from '../ai/client.js'
 import { buildReproductionBundle, clearModelAudit, loadModelAudit } from '../ai/auditLog.js'
-import { emptyReviewSchedule } from '../domain/spacedRepetition.js'
-import { clearIeltsData, DEFAULT_IELTS_SETTINGS, exportIeltsData, importIeltsData } from '../../../services/storage/IeltsStore.js'
-import { loadMistakeStore, replaceMistakeStore } from '../../../services/storage/MistakesStore.js'
+import { clearIeltsData, exportIeltsData, importIeltsData, flushCheckpoints } from '../../../services/storage/IeltsStore.js'
 import { deleteSavedFullSource, loadReviewSummaries } from '../storage.js'
 import { downloadJson } from '../download.js'
 import { Button, Field, Notice, PageHeader, Panel, SectionTitle, Select, TextInput } from '../components/ui.jsx'
@@ -16,7 +14,7 @@ const PRESETS = {
 }
 
 export default function SettingsPage() {
-  const { settings, updateSettings, refreshRecords, records, replaceReviewSchedule, resetLearnerCollections } = useIelts()
+  const { settings, updateSettings, records } = useIelts()
   const [form, setForm] = useState({ ...settings })
   const [showKey, setShowKey] = useState(false)
   const [saved, setSaved] = useState('')
@@ -24,10 +22,12 @@ export default function SettingsPage() {
   const [reviews, setReviews] = useState(() => loadReviewSummaries())
   const [auditEntries, setAuditEntries] = useState(() => loadModelAudit())
 
+  const [dataMessage, setDataMessage] = useState('')
+  const [busy, setBusy] = useState(false)
   const patch = values => setForm(previous => ({ ...previous, ...values }))
 
   const save = () => {
-    updateSettings(form)
+    try { updateSettings(form) } catch (error) { setSaved(error.message); return }
     setSaved('设置已保存到当前浏览器。')
     setTimeout(() => setSaved(''), 2500)
   }
@@ -48,43 +48,56 @@ export default function SettingsPage() {
   }
 
   const exportData = () => {
-    const payload = {
-      ...exportIeltsData(),
-      mistakes: loadMistakeStore(),
-      note: 'API key 不进入导出文件。所有数据由用户主动导出。',
+    try {
+      const payload = exportIeltsData()
+      downloadJson('ielts-lab-'+new Date().toISOString().slice(0,10)+'.json',payload)
+      setDataMessage('已生成学习记录备份，请在保存窗口选择位置。')
+    } catch (error) {
+      setDataMessage('导出失败 · '+error.message)
     }
-    downloadJson(`ielts-lab-export-${new Date().toISOString().slice(0, 10)}.json`, payload)
+  }
+
+  async function finishRestore() {
+    try {
+      await flushCheckpoints(window.webkit?.messageHandlers?.bank)
+      window.location.reload()
+    } catch {
+      setDataMessage('本机数据已写入，Mac 磁盘同步失败。请保留备份，重新打开应用重试。')
+      setBusy(false)
+    }
   }
 
   const importData = async event => {
     const file = event.target.files?.[0]
     event.target.value = ''
-    if (!file) return
+    if (!file || busy) return
+    setBusy(true)
     try {
       const payload = JSON.parse(await file.text())
-      if (!window.confirm('导入会用文件里的数据覆盖本机同名数据（API key 不会被导入）。继续？')) return
-      const restored = importIeltsData(payload)
-      if (payload.mistakes) replaceMistakeStore(payload.mistakes)
-      setSaved(`已导入：${[...restored, ...(payload.mistakes ? ['mistakes'] : [])].join('、')}。刷新页面后生效。`)
+      const description = payload.version===1?'旧版文件仅覆盖包含的项目。':'将用备份时的学习记录替换本机记录，包括空记录。'
+      if (!window.confirm(description+'服务和密钥保留。建议先导出当前记录，确定恢复并刷新？')) {
+        setBusy(false)
+        return
+      }
+      const restored=importIeltsData(payload)
+      setDataMessage('已读回校验 '+restored.length+' 项，正在刷新…')
+      await finishRestore()
     } catch (error) {
-      setSaved(`导入失败：${error.message}`)
+      setDataMessage('导入失败 · '+error.message)
+      setBusy(false)
     }
   }
 
-  const clearAll = () => {
-    if (!window.confirm('确认清空所有雅思数据？将删除复盘摘要、错题、训练进度、词块笔记和 API key，且不可撤销。题集库也会一起清空。')) return
-    const store = loadMistakeStore()
-    replaceMistakeStore({ ...store, records: store.records.filter(record => record.domain !== 'ielts') })
-    clearIeltsData()
-    replaceReviewSchedule(emptyReviewSchedule())
-    resetLearnerCollections()
-    clearModelAudit()
-    setReviews([])
-    setAuditEntries([])
-    refreshRecords()
-    updateSettings(DEFAULT_IELTS_SETTINGS)
-    setForm({ ...DEFAULT_IELTS_SETTINGS })
-    setSaved('雅思本地数据已清空。')
+  const clearAll = async () => {
+    if (!window.confirm('清空本机学习记录、草稿、计时、错题、题集库和服务设置（含密钥）？无法撤销。独立的题库数据库、音频和个人导入文件会保留。')) return
+    setBusy(true)
+    try {
+      clearIeltsData()
+      await finishRestore()
+    } catch (error) {
+      setDataMessage('清空失败 · '+error.message)
+      setBusy(false)
+    }
   }
 
   const removeFullSource = id => {
@@ -128,7 +141,7 @@ export default function SettingsPage() {
               <div className="flex items-end gap-2"><Button variant="subtle" className="text-xs" onClick={testConnection} disabled={testState?.busy}>{testState?.busy ? '测试中…' : '测试连接'}</Button><Button className="text-xs" onClick={save}>保存设置</Button></div>
             </div>
             {testState?.message && <div className="mt-2"><Notice tone={testState.ok ? 'success' : 'danger'}>{testState.message}</Notice></div>}
-            {saved && <div className="mt-2"><Notice tone={saved.startsWith('导入失败') ? 'danger' : 'success'}>{saved}</Notice></div>}
+            {saved && <div className="mt-2"><Notice tone={saved.includes('失败') ? 'danger' : 'success'}>{saved}</Notice></div>}
             <Notice tone="warning" title="中转边界">站内中转只接受注册模板 id，限制输入长度与超时，不保存请求体，也不记录 key 或原文。直连时 key 会直接发送给所选服务商。</Notice>
           </Panel>
 
@@ -146,14 +159,15 @@ export default function SettingsPage() {
           <Panel>
             <SectionTitle title="本地数据" hint={`${records.length} 条统一错题记录`} />
             <div className="space-y-2">
-              <Button variant="subtle" className="w-full" onClick={exportData}>导出全部学习数据（不含 key）</Button>
+              <Button variant="subtle" className="w-full" disabled={busy} onClick={exportData}>导出学习记录备份 · JSON</Button>
               <label className="btn-ghost w-full cursor-pointer justify-center">
                 从导出文件恢复
-                <input type="file" accept="application/json,.json" className="sr-only" onChange={importData} aria-label="从导出文件恢复" />
+                <input type="file" accept="application/json,.json" className="sr-only" disabled={busy} onChange={importData} aria-label="从导出文件恢复" />
               </label>
-              <Button variant="danger" className="w-full" onClick={clearAll}>清空雅思数据</Button>
+              <Button variant="danger" className="w-full" disabled={busy} onClick={clearAll}>清空学习记录和设置</Button>
             </div>
-            <p className="mt-2 text-[11px] leading-5 text-fg-faint">导出包含复盘摘要、错题、写作/口语记录、词块、笔记、替换库、复习排期、脱敏模型日志和题集库。API key 永不进入导出文件。清浏览器缓存会丢数据，建议定期导出。</p>
+            {dataMessage&&<p role="status" className="mt-2 text-xs">{dataMessage}</p>}
+            <p className="mt-2 text-[11px] leading-5 text-fg-faint">包含听写、伴随练习和草稿、九分复盘笔记、阅读模考进度、错题、词汇、排期和复盘题集。含私人学习内容，请妥善保管。密钥、独立题库数据库和音频、外部导入的九分记录与个人词表不在此 JSON 内。</p>
           </Panel>
 
           <Panel>

@@ -1,0 +1,22 @@
+{
+  "title":"Riverside Arts Centre · 活动地点匹配",
+  "kind":"audio",
+  "license":"原创练习 · macOS Daniel 合成语音 · 非雅思真题",
+  "audio":"riverside.wav",
+  "lines":[
+    "Welcome to the Riverside Arts Centre. Before you head off, let me explain a few changes to today's programme.",
+    "The photography group was due to meet in the gallery, but the new exhibition is still being installed.",
+    "Instead, anyone taking photos should go straight to the garden behind the cafe.",
+    "If you've signed up for pottery, leave your coats in the lobby, then join your tutor in the studio upstairs.",
+    "The talk on local history has attracted a much bigger audience than we expected.",
+    "We've moved it out of the library and into the theatre, where there are plenty of seats.",
+    "Finally, the children's storytelling session is staying in the library, just as it says on your ticket."
+  ],
+  "choices":["A. Gallery","B. Garden","C. Studio","D. Theatre","E. Library","F. Lobby"],
+  "questions":[
+    {"prompt":"Photography","key":"B","line":2,"explanation":"gallery 是原计划。Instead 引出新地点，taking photos 对应 photography。"},
+    {"prompt":"Pottery","key":"C","line":3,"explanation":"lobby 只是寄存衣物的地点。then 之后的 join your tutor 指向上课地点 studio。"},
+    {"prompt":"Local history talk","key":"D","line":5,"explanation":"it 指上一句的历史讲座。out of 是原地点，into 后的 theatre 才是新地点。"},
+    {"prompt":"Children’s storytelling","key":"E","line":6,"explanation":"staying in 表示地点保持不变。library 在上一题是干扰项，在本题才是正确地点。"}
+  ]
+}

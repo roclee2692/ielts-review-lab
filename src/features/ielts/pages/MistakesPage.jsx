@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom'
 import { useIelts } from '../context/IeltsContext.jsx'
 import { LISTENING_CAUSES, MODULE_LABELS, READING_CAUSES, TYPE_LABELS } from '../data/causes.js'
 import { buildWeaknessProfile, methodTrend, synonymMechanismProfile } from '../domain/review.js'
-import { causeRecurrence } from '../core/index.js'
-import { loadMethods, loadReviewSummaries } from '../storage.js'
+import { loadMethods, loadReviewSummaries, reviewRecurrence } from '../storage.js'
 import { buildReviewQueue } from '../domain/spacedRepetition.js'
 import { deleteMistakeRecord, updateMistakeRecord } from '../../../services/storage/MistakesStore.js'
 import { Badge, Button, EmptyState, Field, Notice, PageHeader, Panel, SectionTitle, Select, StatTile, TextInput } from '../components/ui.jsx'
@@ -12,7 +11,7 @@ import { Badge, Button, EmptyState, Field, Notice, PageHeader, Panel, SectionTit
 const ALL_CAUSES = [...new Set([...READING_CAUSES, ...LISTENING_CAUSES])]
 
 export default function MistakesPage() {
-  const { records, refreshRecords, replacements, vocabState, reviewSchedule } = useIelts()
+  const { records, allRecords, refreshRecords, replacements, vocabState, reviewSchedule } = useIelts()
   const [module, setModule] = useState('')
   const [type, setType] = useState('')
   const [cause, setCause] = useState('')
@@ -20,6 +19,13 @@ export default function MistakesPage() {
   const [days, setDays] = useState('all')
   const [practiceKey, setPracticeKey] = useState(null)
 
+  const [filterKind,setKind]=useState('')
+  const archive=allRecords.filter(r=>r.metadata?.bulk)
+  const patterns=new Map()
+  for(const r of archive){
+    const pattern=r.metadata.fields?.重复模式
+    if(pattern)patterns.set(pattern,(patterns.get(pattern)||0)+1)
+  }
   const profile = useMemo(() => buildWeaknessProfile(records), [records])
   const trends = useMemo(() => {
     const reviews = loadReviewSummaries()
@@ -29,10 +35,7 @@ export default function MistakesPage() {
     // Review summaries live outside React state; re-read them whenever mistakes change.
   }, [records]) // eslint-disable-line react-hooks/exhaustive-deps
   const mechanisms = useMemo(() => synonymMechanismProfile(records), [records])
-  const recurrence = useMemo(() => causeRecurrence(
-    loadReviewSummaries().map(review => ({ id: review.id, module: review.module, createdAt: review.createdAt })),
-    records.filter(record => record.domain === 'ielts').map(record => ({ reviewId: record.metadata?.reviewId, module: record.module, cause: record.errorCause })),
-  ), [records])
+  const recurrence = useMemo(() => reviewRecurrence(records), [records])
   const reviewQueue = useMemo(() => buildReviewQueue({ records, replacements, vocabulary: vocabState, schedule: reviewSchedule }), [records, replacements, vocabState, reviewSchedule])
   const filtered = useMemo(() => {
     const from = days === 'all' ? 0 : Date.now() - Number(days) * 86400000
@@ -74,6 +77,26 @@ export default function MistakesPage() {
         actions={<><Link to="/ielts/review" className="btn-ghost text-xs">今日复习 {reviewQueue.totalDue}</Link><Link to="/ielts/reading" className="btn-ghost text-xs">继续复盘</Link></>}
       />
 
+      {archive.length>0&&<details className="bulk-review">
+        <summary>整篇复盘档案 · {archive.length} 条（含反思与待核对）</summary>
+        {patterns.size>0&&<p>模式提及次数 · {[...patterns].sort((a,b)=>b[1]-a[1]).map(([k,n])=>k+' × '+n).join(' ')}</p>}
+        <select aria-label="复盘状态"  value={filterKind} onChange={e=>setKind(e.target.value)}>
+          <option value="">全部状态</option>
+          {[...new Set(archive.map(r=>r.metadata.kind||'旧版记录'))].map(k=><option key={k}>{k}</option>)}
+        </select>
+        <div className="bulk-preview">{archive.map(r=>{
+          const kind=r.metadata.kind||'旧版记录'
+          if(filterKind&&kind!==filterKind)return null
+          return <article key={r.id}>
+            <p>{[r.source,r.metadata.article,r.metadata.fields?.场次,kind,r.errorCause].filter(Boolean).join(' · ')}</p>
+            <strong>{r.questionSummary}</strong>
+            <p>作答 {r.userAnswer||'—'} 参考答案 {r.correctAnswer||'—'}</p>
+            <p className="whitespace-pre-line">{r.explanationSummary}</p>
+            {r.reflection&&<p>我的反思：{r.reflection}</p>}
+            {r.metadata.terms?.map(t=><span key={t.say}>{t.mistake&&t.mistake+' → '}{t.say} {t.meaning}</span>)}
+          </article>
+        })}</div>
+      </details>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="IELTS 错题" value={profile.total} tone="danger" />
         <StatTile label="最常错题型" value={profile.topType ? TYPE_LABELS[profile.topType] || profile.topType : '暂无'} tone="info" />
@@ -82,7 +105,7 @@ export default function MistakesPage() {
       </div>
 
       <Panel>
-        <SectionTitle title="同类错误复发率" hint="某个错因第一次出现后，之后同模块的每次复盘里它还出现的比例。全对的复盘也算“没复发”。越低越好。" />
+        <SectionTitle title="同类错误复发率" hint="按记录顺序统计。只有再次出现同一错因，或实际判分覆盖相关题型，才计入后续次数。AI 复盘未提及的错因不算进步。" />
         {recurrence.length === 0 ? <p className="text-xs text-fg-faint">复盘两次以上、并给错题定了错因后才有数据。</p> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-left text-xs">
@@ -94,7 +117,7 @@ export default function MistakesPage() {
                   <tr key={`${row.module}-${row.cause}`} className="border-t border-border-soft text-fg-muted">
                     <td className="py-2 pr-2 text-fg">{row.cause}</td>
                     <td className="py-2 pr-2">{MODULE_LABELS[row.module] || row.module}</td>
-                    <td className="py-2 pr-2 font-mono">{row.rate === null ? '—' : `${Math.round(row.rate * 100)}%`}</td>
+                    <td className="py-2 pr-2 font-mono">{row.rate === null ? '待验证' : `${Math.round(row.rate * 100)}%`}</td>
                     <td className="py-2 pr-2 font-mono">{row.recentRate === null ? '—' : `${Math.round(row.recentRate * 100)}%`}</td>
                     <td className="py-2 font-mono">{row.recurred}/{row.sessionsAfter}</td>
                   </tr>
@@ -228,10 +251,11 @@ export default function MistakesPage() {
                   <p className="mt-2 text-sm font-semibold leading-6 text-fg">{record.questionSummary}</p>
                   <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
                     <div className="rounded-lg bg-surface px-3 py-2 text-fg-muted">你的答案：<strong className="text-danger">{record.userAnswer || '未作答'}</strong></div>
-                    <div className="rounded-lg bg-surface px-3 py-2 text-fg-muted">答案册：<strong className="text-success">{record.correctAnswer || '—'}</strong></div>
+                    <div className="rounded-lg bg-surface px-3 py-2 text-fg-muted">{record.metadata?.bulk?"导入参考答案：":"答案册："}<strong className="text-success">{record.correctAnswer || '—'}</strong></div>
                   </div>
-                  {record.reflection && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs leading-5 text-fg-muted">我的反思：{record.reflection}</p>}
-                  {record.explanationSummary && <p className="mt-2 text-xs leading-5 text-fg-faint">讲解摘要：{record.explanationSummary}</p>}
+                  {record.metadata?.terms?.length>0&&<p className="mt-2 text-sm">听写词：{record.metadata.terms.map(t=>t.say).join(" · ")}</p>}
+                {record.reflection && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs leading-5 text-fg-muted">我的反思：{record.reflection}</p>}
+                  {record.explanationSummary && <p className="mt-2 whitespace-pre-line text-xs leading-5 text-fg-muted">{record.metadata?.bulk?"AI 复盘 · 未核验\n":"讲解摘要："}{record.explanationSummary}</p>}
                 </div>
                 <div className="flex w-full shrink-0 flex-wrap items-end gap-2 sm:w-auto">
                   <Field label="错因（可修改）" className="min-w-48 flex-1 sm:w-56">

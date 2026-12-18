@@ -1,18 +1,17 @@
 /**
  * North-star metric: how often a cause shows up again after it first appeared.
  *
- * For each (module, cause), take every review session of that module that came
- * after the first session containing the cause. The recurrence rate is the
- * share of those later sessions that contain the cause again. Sessions with no
- * mistakes count as "did not recur" — that is the point of the metric — so the
- * caller must pass every session, not only the ones that produced mistakes.
+ * When type evidence is supplied, an absent cause only counts as a success
+ * on scored work covering a relevant question type. Partial imports can
+ * establish a recurrence, but absence from an imported list proves nothing.
+ * Untyped callers retain the legacy same-subject definition.
  *
  * `recentRate` uses only the last `recent` later sessions, so a falling rate
  * shows up before the lifetime number moves.
  */
 
-/** @typedef {{ id: string, module: string, createdAt: number }} RecurrenceSession */
-/** @typedef {{ reviewId: string, module: string, cause: string }} RecurrenceMistake */
+/** @typedef {{ id: string, module: string, createdAt: number, questionTypes?: string[], origin?: string }} RecurrenceSession */
+/** @typedef {{ reviewId: string, module: string, cause: string, type?: string }} RecurrenceMistake */
 /**
  * @typedef {{
  *   module: string, cause: string, firstSeen: number,
@@ -57,7 +56,14 @@ export function causeRecurrence(sessions, mistakes, options = {}) {
   /** @type {RecurrenceRow[]} */
   const rows = []
   for (const { module, cause, first } of firsts.values()) {
-    const later = ordered.slice(first + 1).filter(session => session.module === module)
+    const relevant = new Set(mistakes.filter(m => m.reviewId === ordered[first].id && m.cause === cause && m.type).map(m=>m.type))
+    const later = ordered.slice(first + 1).filter(session => {
+      if (session.module !== module) return false
+      if (causesBySession.get(session.id)?.has(cause)) return true
+      if (session.origin === 'ai') return false
+      if (!session.questionTypes) return !relevant.size
+      return session.questionTypes.some(type=>relevant.has(type))
+    })
     const hits = later.map(session => causesBySession.get(session.id)?.has(cause) ? 1 : 0)
     const recent = hits.slice(-span)
     const sum = (/** @type {number[]} */ values) => values.reduce((total, value) => total + value, 0)

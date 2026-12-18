@@ -1,5 +1,7 @@
+import JiufenHistory from './questionBank/JiufenHistory.jsx'
 import PracticePlan from './questionBank/PracticePlan.jsx'
-
+import BankPage from './questionBank/BankPage.jsx'
+import MockPage from './mock/MockPage.jsx'
 import { useLocation } from 'react-router-dom'
 import { IeltsProvider } from './context/IeltsContext.jsx'
 import IeltsShell from './IeltsShell.jsx'
@@ -17,10 +19,15 @@ import MethodsPage from './pages/MethodsPage.jsx'
 import DictationPage from './pages/DictationPage.jsx'
 import { EmptyState } from './components/ui.jsx'
 
-const PAGES = {
-  '/ielts/companion': PracticePlan,
+import TodayPage from './pages/TodayPage.jsx'
 
-  '/ielts': DashboardPage,
+const PAGES = {
+  '/ielts/jiufen': JiufenHistory,
+  '/ielts/companion': PracticePlan,
+  '/ielts/bank': BankPage,
+  '/ielts/mock': MockPage,
+  '/ielts': TodayPage,
+  '/ielts/analysis': DashboardPage,
   '/ielts/reading': ReadingPage,
   '/ielts/listening': ListeningPage,
   '/ielts/mistakes': MistakesPage,

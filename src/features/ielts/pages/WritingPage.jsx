@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { IELTS_KEYS, loadIeltsValue, saveIeltsValue } from '../../../services/storage/IeltsStore.js'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useIelts } from '../context/IeltsContext.jsx'
 import { canStart, getWritingLadder } from '../core/index.js'
 import { KNOWLEDGE_CARDS, KNOWLEDGE_FOR_STEP } from '../data/writingKnowledge.js'
@@ -17,8 +18,23 @@ export default function WritingPage() {
   const { settings, requestModel, knowledgeState, updateKnowledge } = useIelts()
   const location = useLocation()
   const [progress, setProgress] = useState(() => loadWritingProgress())
-  const [selected, setSelected] = useState(() => new URLSearchParams(location.search).get('step') || 't1-intro')
-  const [draft, setDraft] = useState('')
+  const requested = new URLSearchParams(location.search).get('step')
+  const selected = getWritingLadder().some(item => item.id === requested) ? requested : 't1-intro'
+  const navigate = useNavigate()
+  const [drafts, setDrafts] = useState(()=>loadIeltsValue(IELTS_KEYS.drafts,{}))
+  const current = drafts[selected] || {}
+  const draft = current.text || ''
+  const setDraft = text => updateDraft({text})
+  function updateDraft(change) {
+    const next = {...drafts, [selected]:{...current, ...change, at:Date.now()}}
+    setDrafts(next)
+    try {
+      saveIeltsValue(IELTS_KEYS.drafts,next)
+      setError('')
+    } catch {
+      setError('草稿未能写入本机，请先复制正文。')
+    }
+  }
   const [feedback, setFeedback] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -29,13 +45,13 @@ export default function WritingPage() {
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState('')
   const [importFormat, setImportFormat] = useState('markdown')
-  const [customPrompt, setCustomPrompt] = useState('')
-  const [showCustom, setShowCustom] = useState(false)
+  const customPrompt = current.customPrompt || ''
+  const showCustom = current.showCustom === true
   const [outlineMinutes, setOutlineMinutes] = useState(10)
-  const [translationExercise, setTranslationExercise] = useState({
+  const translationExercise = current.exercise || {
     chineseSentence: '真正有效的练习，不是把同一道题再做一遍，而是找出上次出错的那个判断。',
     focus: 'not…but… 结构 + 定语从句',
-  })
+  }
 
   const ladder = getWritingLadder()
   const step = ladder.find(item => item.id === selected) || ladder[0]
@@ -65,11 +81,9 @@ export default function WritingPage() {
   }, [edited, importedNotes, knowledgeSearch, selected])
 
   const chooseStep = id => {
-    setSelected(id)
-    setDraft('')
     setFeedback(null)
     setError('')
-    window.history.replaceState(null, '', `/ielts/writing?step=${id}`)
+    navigate('/ielts/writing?step='+id,{replace:true})
   }
 
   const effectivePrompt = showCustom && customPrompt.trim() ? customPrompt : task.prompt
@@ -108,26 +122,30 @@ export default function WritingPage() {
     const result = { ...response.data, mock: response.meta.mock, at: Date.now() }
     setFeedback(result)
     const nextCompleted = progress.completed.includes(step.id) ? progress.completed : [...progress.completed, step.id]
+    const prior = progress.submissions[step.id]
     const next = {
       completed: nextCompleted,
+      history: prior ? {...progress.history, [step.id]: [prior, ...(progress.history[step.id] || [])]} : progress.history,
       submissions: {
         ...progress.submissions,
-        [step.id]: { draft, prompt: effectivePrompt, feedback: result, at: Date.now() },
+        [step.id]: { draft, prompt: step.id === 'translation' ? translationExercise.chineseSentence : effectivePrompt, feedback: result, at: Date.now() },
       },
     }
-    setProgress(next)
-    saveWritingProgress(next)
+    try {
+      saveWritingProgress(next)
+      setProgress(next)
+    } catch (e) { setError(e.message) }
   }
 
   const generateTranslation = async () => {
+    if(draft.trim()&&!window.confirm('更换翻译练习会清空当前翻译草稿，确定继续？'))return
     setBusy(true)
     const response = await requestModel('ielts.writing.translation', {
       mode: 'generate', sentence: '', translation: '', strictness: settings.strictness,
     })
     setBusy(false)
     if (response) {
-      setTranslationExercise(response.data)
-      setDraft('')
+      updateDraft({text:'',exercise:response.data})
       setFeedback(null)
     }
   }
@@ -168,9 +186,9 @@ export default function WritingPage() {
       <div className="rounded-xl border border-border-soft bg-surface p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Badge tone="info">{task.label || (step.id.startsWith('t2') || step.id === 'mock-t2' ? 'Task 2 · 原创题目' : '原创训练任务')}</Badge>
-          <button className="text-[11px] text-accent" onClick={() => setShowCustom(value => !value)}>{showCustom ? '使用站内题目' : '粘贴自己的题目'}</button>
+          <button className="text-[11px] text-accent" onClick={() => updateDraft({showCustom:!showCustom})}>{showCustom ? '使用站内题目' : '粘贴自己的题目'}</button>
         </div>
-        {showCustom ? <TextArea rows={4} className="mt-2" value={customPrompt} onChange={event => setCustomPrompt(event.target.value)} placeholder="粘贴你有权使用的题目。题干只用于本次训练，不写入内置题库。" /> : <p className="mt-2 text-sm font-semibold leading-6 text-fg">{task.prompt}</p>}
+        {showCustom ? <TextArea rows={4} className="mt-2" value={customPrompt} onChange={event => updateDraft({customPrompt:event.target.value})} placeholder="粘贴你有权使用的题目。题干只用于本次训练，不写入内置题库。" /> : <p className="mt-2 text-sm font-semibold leading-6 text-fg">{task.prompt}</p>}
         {task.chart && !showCustom && (
           <div className="mt-3 overflow-x-auto rounded-lg border border-border-soft">
             <table className="w-full min-w-[420px] border-collapse text-left text-xs">
@@ -215,7 +233,7 @@ export default function WritingPage() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => chooseStep(item.id)}
+                  disabled={busy} onClick={() => chooseStep(item.id)}
                   className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition ${selected === item.id ? 'border-accent-border bg-accent-soft' : 'border-border-soft bg-surface hover:border-border-strong'} ${!available ? 'opacity-55' : ''}`}
                 >
                   <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${done ? 'bg-success text-white' : available ? 'bg-surface-strong text-fg-muted' : 'bg-surface-strong text-fg-faint'}`}>{done ? '✓' : available ? '○' : '×'}</span>
@@ -245,7 +263,7 @@ export default function WritingPage() {
                   <p className="mt-2 text-sm font-semibold leading-6 text-fg">{translationExercise.chineseSentence}</p>
                   <p className="mt-1 text-[11px] text-fg-faint">侧重：{translationExercise.focus}</p>
                 </div>
-                <Field label="你的英文翻译"><TextArea rows={6} value={draft} onChange={event => setDraft(event.target.value)} placeholder="先写主干，再检查从句和介词搭配。" /></Field>
+                <Field label="你的英文翻译"><TextArea rows={6} disabled={busy} value={draft} onChange={event => setDraft(event.target.value)} placeholder="先写主干，再检查从句和介词搭配。" /></Field>
                 {translationExercise.feedback && <Notice tone="info">{translationExercise.feedback}</Notice>}
               </div>
             ) : (
@@ -265,8 +283,20 @@ export default function WritingPage() {
           </Panel>
 
           {feedback && <FeedbackCard step={step} feedback={feedback} />}
-          {!feedback && progress.submissions[step.id] && (
-            <Notice tone="info">这一步之前已提交过。如需再次练习，重新写入并提交即可覆盖最近一次记录。</Notice>
+          {progress.submissions[step.id] && (
+            <Panel>
+              <details>
+                <summary className="cursor-pointer font-semibold text-sm">历次提交 · {(progress.history[step.id]?.length || 0) + 1} 份</summary>
+                {[progress.submissions[step.id], ...(progress.history[step.id] || [])].map((entry,i) => (
+                  <details key={entry.at+'-'+i} className="mt-3 text-sm leading-6">
+                    <summary className="cursor-pointer text-accent">{new Date(entry.at).toLocaleString('zh-CN')} · {countWords(entry.draft)} 词</summary>
+                    <p className="my-2 text-fg-muted whitespace-pre-wrap break-words">{entry.prompt}</p>
+                    <p className="mb-3 whitespace-pre-wrap break-words">{entry.draft}</p>
+                    {entry.feedback && <FeedbackCard step={step} feedback={entry.feedback} />}
+                  </details>
+                ))}
+              </details>
+            </Panel>
           )}
         </div>
       </div>

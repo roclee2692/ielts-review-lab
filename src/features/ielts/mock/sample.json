@@ -1,0 +1,403 @@
+[
+  {
+    "title": "The library of living seeds",
+    "part": 1,
+    "passage": "A   When the last hardware shop in Bellwick closed, the council bought its narrow building to house the town archives. Behind the counter stood a cabinet with hundreds of small drawers. The archivist could think of no use for it. A group of gardeners, however, had spent the previous winter looking for somewhere dry to store the seeds they exchanged at a spring fair. They persuaded the archivist to let them try the cabinet for a year. A brass plate on the front still lists the prices of screws.\n\nB   The scheme works a little like a lending library. A visitor chooses an envelope, writes a date in the register and takes it home without paying a deposit. A name is optional. Borrowers are invited to return seeds from their own harvest, but there is no penalty if their crop fails. The founders deliberately avoided setting a fixed quantity for returns. A single successful lettuce plant can supply more seeds than a whole street could use, while a packet of beans may produce only a handful after a wet summer.\n\nC   Donations arrive in every imaginable container. Volunteers first spread the contents on trays in a room above the shop. They wait until the larger seeds break rather than bend under gentle pressure. Only then do they transfer them to paper envelopes. Each receives a code linking it to a notebook in which the donor describes the plant, the year of harvest and the nearest village. Recording a precise garden address is discouraged. The notebook once contained a column for colour, but descriptions varied so much between donors that it was replaced by a space for a drawing.\n\nD   In February a volunteer takes ten seeds from each of the older packets and places them between damp sheets of kitchen paper. The sheets stay in a warm cupboard for up to three weeks. If fewer than six seeds produce roots, the remaining stock is marked with an orange dot. Such packets stay in the drawers. A note advises gardeners to sow more thickly than usual. Several varieties now popular in the town survived only because someone took a chance on an orange packet.\n\nE   The gardeners have also learned that a familiar name can be misleading. Two families offered a climbing bean called the Bellwick Blue. In one garden the name referred to the flowers and in the other to the colour of the dried beans. A local school grew the two samples side by side and recorded when each flowered. The difference was nearly a month. The library now keeps both samples under the original name, followed by the initials of the donor.\n\nF   In its fourth year the scheme began supplying a second cabinet in the waiting room of a rural station. Commuters take envelopes on their way home and drop donations into a locked box. The station is unheated, so volunteers move the stock back to the main building each November. They return it in March, just before the first outdoor planting of the year. The railway company supplies the space free of charge.",
+    "questions": [
+      {
+        "type": "tfng",
+        "prompt": "The council purchased the shop specifically for a seed exchange.",
+        "key": "FALSE",
+        "explanation": "Paragraph A"
+      },
+      {
+        "type": "tfng",
+        "prompt": "Borrowers must record the date when they take seeds.",
+        "key": "TRUE",
+        "explanation": "Paragraph B"
+      },
+      {
+        "type": "tfng",
+        "prompt": "A borrower whose plants die is required to pay compensation.",
+        "key": "FALSE",
+        "explanation": "Paragraph B"
+      },
+      {
+        "type": "tfng",
+        "prompt": "Beans are the most frequently borrowed crop in Bellwick.",
+        "key": "NOT GIVEN",
+        "explanation": "Paragraph B"
+      },
+      {
+        "type": "tfng",
+        "prompt": "The two samples of Bellwick Blue flowered at different times.",
+        "key": "TRUE",
+        "explanation": "Paragraph E"
+      },
+      {
+        "type": "tfng",
+        "prompt": "The school has participated in the project every year since it began.",
+        "key": "NOT GIVEN",
+        "explanation": "Paragraph E"
+      },
+      {
+        "type": "gap",
+        "prompt": "Newly donated seeds are spread out on ____ upstairs.",
+        "key": "trays",
+        "explanation": "Paragraph C",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "The paper envelopes are marked with a ____ connecting them to a record.",
+        "key": "code",
+        "explanation": "Paragraph C",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "Instead of describing colour, donors can now add a ____.",
+        "key": "drawing",
+        "explanation": "Paragraph C",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "For the February test, the damp paper is kept in a warm ____.",
+        "key": "cupboard",
+        "explanation": "Paragraph D",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "Packets with a low success rate receive a dot that is ____ in colour.",
+        "key": "orange",
+        "explanation": "Paragraph D",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "To distinguish the two beans, the library adds the donor’s ____.",
+        "key": "initials",
+        "explanation": "Paragraph E",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "The station collection is removed in ____ each year.",
+        "key": "November",
+        "explanation": "Paragraph F",
+        "instruction": "ONE WORD ONLY"
+      }
+    ]
+  },
+  {
+    "part": 2,
+    "title": "What makes a street feel cool?",
+    "passage": "A   In the coastal city of Lanford, a heat map once determined where the council would plant trees. The map, assembled from images taken on a cloudless afternoon, showed the roof of a distribution warehouse in deep red. The pavement outside the maternity clinic was a reassuring green. Yet when volunteers interviewed people leaving the clinic, several described the walk to the bus stop as the most uncomfortable part of their day. Almost nobody walked across the warehouse roof. The map had accurately answered a question the council had little practical reason to ask.\n\nB   A group of researchers proposed a different survey. Their first instrument was a thermometer carried in a white ventilated box. A second instrument, a black globe containing a sensor, responded to radiant energy as well as to the surrounding air. On the clinic route the first instrument showed little change from one side of the road to the other. The second registered a substantial difference. A pedestrian standing in direct sunlight absorbs radiation even when the moving air around her is relatively cool. Nearby walls can supply additional energy long after sunlight has left the pavement.\n\nC   Carrying two instruments through busy streets created an unexpected difficulty. By the time the globe had adjusted to the shade of a building, the surveyor might have reached the next sunny junction. A small motorised cart made the problem worse by travelling faster. Eventually the team abandoned the continuous walk. They marked a series of stations in chalk and waited at each until the readings settled. As this limited the distance that could be covered in a day, they concentrated on routes used by people who had little choice about when to travel.\n\nD   The clinic was an obvious candidate. Another was a market whose traders began packing up at two in the afternoon. At both sites, the length of time people stood still proved important. Shoppers spent hardly a minute walking through the exposed centre of the market but sometimes waited twelve minutes at a taxi rank. A proposed line of trees along the central aisle would have looked impressive in aerial photographs. A small canopy at the rank offered more immediate relief at a fraction of the cost.\n\nE   Shade, however, is not a fixed property of a structure. The first canopy cast a generous shadow on the pavement behind the queue. The designers had calculated the angle of the sun at noon, when the market was still trading. Moving the canopy would have required new foundations. Instead, the team attached a screen to its western edge. They chose perforated fabric after a solid panel caused a noticeable reduction in the breeze. A trader volunteered to roll up the screen when storms were forecast.\n\nF   To assess the change, the researchers returned on afternoons with similar air temperatures and interviewed passengers waiting under the canopy. Fewer people reported severe discomfort. But a timetable revision had also doubled the frequency of taxis, and the average wait had fallen sharply. The team could not say how much credit the screen deserved. In a second trial at the clinic, they alternated days with the screen raised and lowered while recording both wind speed and the duration of each wait. The more modest benefit observed there was considerably easier to interpret.\n\nG   Lanford still buys aerial images. They help engineers identify roofs suitable for reflective coatings, a task for which surface temperature is directly relevant. For pedestrian projects the council now requires an additional map showing where people pause, at what hour, and for how long. In some neighbourhoods that map can be drawn by a single observer with a pencil and a watch.",
+    "questions": [
+      {
+        "type": "matching",
+        "prompt": "A comparison between the performance of two measuring devices",
+        "key": "B",
+        "explanation": "Paragraph B",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "matching",
+        "prompt": "An example of a change in transport services complicating an evaluation",
+        "key": "F",
+        "explanation": "Paragraph F",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "matching",
+        "prompt": "A continuing use for the original source of data",
+        "key": "G",
+        "explanation": "Paragraph G",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "matching",
+        "prompt": "A decision to restrict the geographical coverage of a survey",
+        "key": "C",
+        "explanation": "Paragraph C",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "matching",
+        "prompt": "A contrast between the visual appeal and practical value of a proposal",
+        "key": "D",
+        "explanation": "Paragraph D",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "gap",
+        "prompt": "The team marked fixed observation points with ____.",
+        "key": "chalk",
+        "explanation": "Paragraph C",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "Market customers sometimes waited twelve minutes at the taxi ____.",
+        "key": "rank",
+        "explanation": "Paragraph D",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "The designers originally based their calculation on the sun’s position at ____.",
+        "key": "noon",
+        "explanation": "Paragraph E",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "gap",
+        "prompt": "Holes in the fabric helped preserve the ____.",
+        "key": "breeze",
+        "explanation": "Paragraph E",
+        "instruction": "ONE WORD ONLY"
+      },
+      {
+        "type": "mcq",
+        "prompt": "Why does the writer mention the warehouse roof?",
+        "key": "C",
+        "explanation": "Paragraph A",
+        "options": [
+          "A. It was the main source of heat at the clinic.",
+          "B. It provided a useful route to the market.",
+          "C. It illustrates a mismatch between a measurement and its purpose.",
+          "D. It was missing from a council map."
+        ]
+      },
+      {
+        "type": "mcq",
+        "prompt": "What was wrong with using the cart?",
+        "key": "A",
+        "explanation": "Paragraph C",
+        "options": [
+          "A. The sensor had even less time to adapt.",
+          "B. The white box blocked sunlight.",
+          "C. The motor interfered with the signal.",
+          "D. Passengers could not pass it safely."
+        ]
+      },
+      {
+        "type": "mcq",
+        "prompt": "What made the second trial easier to interpret?",
+        "key": "D",
+        "explanation": "Paragraph F",
+        "options": [
+          "A. The waiting area was larger.",
+          "B. It took place in a different season.",
+          "C. There was no wind at the clinic.",
+          "D. The researchers varied the screen position and monitored other factors."
+        ]
+      },
+      {
+        "type": "mcq",
+        "prompt": "Which principle best summarises the council’s new approach?",
+        "key": "B",
+        "explanation": "Paragraph G",
+        "options": [
+          "A. Use the most sophisticated instruments available.",
+          "B. Consider how people use a place over time.",
+          "C. Give priority to the hottest surface.",
+          "D. Replace aerial images with interviews in every project."
+        ]
+      }
+    ]
+  },
+  {
+    "part": 3,
+    "title": "When a prediction changes the past",
+    "passage": "A   Imagine a museum with funds to digitise only one box of correspondence each month. Its curator can choose the box most often requested by visiting scholars, or she can choose one that nobody has opened in a century. The first decision is easily defended. The second might transform our understanding of a historical event. When an algorithm is asked to predict demand, it is usually evaluated on its ability to recommend the first box. Whether that is what we want from a public archive is a question no improvement in predictive accuracy can settle.\n\nB   An archive looks, at first sight, like an ideal setting in which to learn from past behaviour. Unlike the stock in a shop, a letter remains available after it has been consulted. Requests accumulate over decades. Yet the record of those requests has a peculiar silence at its centre. A reader cannot ask for a letter whose existence she has no means of discovering. Many collections are described by a single line in a catalogue. Others have detailed indexes of names, places and dates. A model trained on requests inherits these differences in visibility, even when the descriptions themselves are excluded from its input.\n\nC   The effect becomes more pronounced once the system is put to work. Digitising a box allows its contents to appear in general web searches. A schoolteacher can then find a letter without having heard of the collection, and a student can cite it without travelling. The resulting traffic appears to vindicate the original choice. Meanwhile the unopened box generates no comparable evidence. It is tempting to call this a successful forecast. In fact, the decision helped produce the very outcome against which the forecast is being judged.\n\nD   One response is to set aside a proportion of the budget for boxes selected by lottery. Critics sometimes describe this as a proposal to abandon professional judgement. That criticism misses a crucial distinction. Conservators would still remove fragile material from consideration, and curators could reserve places for collections of obvious public importance. A lottery among the remaining eligible boxes would supply a comparison group. Over several years, it could reveal how much demand emerges merely because an item becomes easy to find. It could not tell us the cultural worth of each item.\n\nE   Even this apparently modest experiment presents a difficulty. Suppose the randomly selected material includes a series of letters mentioning the same ship as a newly digitised captain’s diary. Publicity for the diary may send readers to the letters. The two collections cannot be treated as independent observations. Researchers might instead allocate whole groups of related papers together. This would reduce the number of independent groups available for analysis, but the apparent precision lost in doing so was largely imaginary to begin with.\n\nF   There is also a dispute over what should count as demand. A popular photograph might attract thousands of brief visits in a single afternoon. One architect might spend six weeks studying a neglected plan and use it to save a building from demolition. Replacing visits with minutes would favour the architect, but would also reward any website whose confusing design forces visitors to search for the download button. A set of measures, reported separately, makes the disagreement visible. Combining them into one score simply relocates the disagreement to the choice of weights.\n\nG   None of this requires us to dispense with forecasts. A reliable estimate of next month’s requests could help a reading room schedule staff or decide how many desks to provide. In those cases the forecast informs a decision that has relatively little influence on the subject matter readers wish to consult. The same estimate deserves much greater scrutiny when it determines which papers will become visible to the next generation. I would require an archive to publish a short account of what it chose to leave out, alongside its annual list of new digital acquisitions. A record of omissions would at least give future curators a place to start asking different questions.",
+    "questions": [
+      {
+        "type": "ynng",
+        "prompt": "Greater predictive accuracy alone can establish which collection a public archive ought to digitise.",
+        "key": "NO",
+        "explanation": "Paragraph A"
+      },
+      {
+        "type": "ynng",
+        "prompt": "Removing catalogue descriptions from the model’s inputs eliminates the effect of unequal visibility.",
+        "key": "NO",
+        "explanation": "Paragraph B"
+      },
+      {
+        "type": "ynng",
+        "prompt": "Most readers who consult digitised collections are schoolteachers.",
+        "key": "NOT GIVEN",
+        "explanation": "Paragraph C"
+      },
+      {
+        "type": "ynng",
+        "prompt": "A prediction can appear accurate partly because of the actions taken in response to it.",
+        "key": "YES",
+        "explanation": "Paragraph C"
+      },
+      {
+        "type": "ynng",
+        "prompt": "The use of a lottery is compatible with a continuing role for specialists.",
+        "key": "YES",
+        "explanation": "Paragraph D"
+      },
+      {
+        "type": "ynng",
+        "prompt": "A majority of conservators would support the proposed lottery.",
+        "key": "NOT GIVEN",
+        "explanation": "Paragraph D"
+      },
+      {
+        "type": "matching",
+        "prompt": "A suggestion that institutions should document material they did not select",
+        "key": "G",
+        "explanation": "Paragraph G",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "matching",
+        "prompt": "A reason why two collections might attract attention together",
+        "key": "E",
+        "explanation": "Paragraph E",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "matching",
+        "prompt": "An example of a misleading incentive created by a measure of time",
+        "key": "F",
+        "explanation": "Paragraph F",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "matching",
+        "prompt": "An explanation of why an apparent absence of interest may be misleading",
+        "key": "B",
+        "explanation": "Paragraph B",
+        "options": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G"
+        ]
+      },
+      {
+        "type": "mcq",
+        "prompt": "What distinguishes letters from goods in a shop in the writer’s comparison?",
+        "key": "B",
+        "explanation": "Paragraph B",
+        "options": [
+          "A. Letters are always described in detail.",
+          "B. Consultation does not remove them from the collection.",
+          "C. Their value rises with each request.",
+          "D. They are easier to replace than goods."
+        ]
+      },
+      {
+        "type": "mcq",
+        "prompt": "What could the lottery help researchers estimate?",
+        "key": "C",
+        "explanation": "Paragraph D",
+        "options": [
+          "A. How many letters are too fragile to handle",
+          "B. The historical importance of a particular item",
+          "C. The effect of greater accessibility on demand",
+          "D. The proportion of readers who are historians"
+        ]
+      },
+      {
+        "type": "mcq",
+        "prompt": "How does the writer regard the loss of precision from grouping related papers?",
+        "key": "A",
+        "explanation": "Paragraph E",
+        "options": [
+          "A. It reflects uncertainty previously overlooked.",
+          "B. It makes the whole experiment pointless.",
+          "C. It can be reversed by counting visits twice.",
+          "D. It proves that publicity is unimportant."
+        ]
+      },
+      {
+        "type": "mcq",
+        "prompt": "Why might a forecast be useful for planning staffing levels?",
+        "key": "D",
+        "explanation": "Paragraph G",
+        "options": [
+          "A. Staff decide which papers visitors will request.",
+          "B. Staff forecasts are cheaper than other forecasts.",
+          "C. Archives can predict every reader’s arrival time.",
+          "D. Staffing has little effect on readers’ choice of subject."
+        ]
+      }
+    ]
+  }
+]

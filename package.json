@@ -7,6 +7,8 @@
   "license": "MIT",
   "bin": { "ielts-mcp": "mcp/server.js" },
   "scripts": {
+    "bank": "vite build --outDir node_modules/.ielts-reading-ui && node reading-bank/local.mjs serve",
+    "bank:import": "node reading-bank/local.mjs import",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

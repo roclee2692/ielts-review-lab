@@ -3,19 +3,66 @@ import {
   loadIeltsValue,
   saveIeltsValue,
 } from '../../services/storage/IeltsStore.js'
+import { MISTAKE_KEYS } from '../../services/storage/MistakesStore.js'
+import { causeRecurrence } from './core/recurrence.js'
 import { extractPartNumber } from './domain/testSets.js'
-import { BUILTIN_METHODS, normalizeMethod } from './data/methods.js'
+import { BUILTIN_METHODS, normalizeMethod, examView } from './data/methods.js'
 
-export function loadReviewSummaries() {
+function scoredReviews() {
   const value = loadIeltsValue(IELTS_KEYS.reviews, [])
   return Array.isArray(value) ? value : []
 }
+// Derive imported sessions from the records that own them. Old imports become
+// visible without rewriting them, including edits, deletions and re-imports.
+export function loadReviewSummaries() {
+  const reviews = scoredReviews()
+  const imported = new Map()
+  const saved = loadIeltsValue(MISTAKE_KEYS.unified, null)
+  for (const record of saved?.records || []) {
+    const meta = record.metadata
+    if (record.domain !== 'ielts' || !meta?.bulk || !meta.reviewId) continue
+    const id = meta.attemptId || meta.reviewId
+    if (!imported.has(id)) imported.set(id, {
+      id, module: record.module, origin: 'ai', source: record.source, createdAt: record.createdAt,
+      total: null, correct: null, wrong: null, entryCount: 0, questionTypes: [],
+    })
+    const entry = imported.get(id)
+    entry.entryCount++
+    entry.createdAt = Math.min(entry.createdAt,record.createdAt)
+    if (record.type && !entry.questionTypes.includes(record.type)) entry.questionTypes.push(record.type)
+  }
+  return [...reviews, ...imported.values()].sort((a,b)=>b.createdAt-a.createdAt)
+}
+
+export function reviewRecurrence(records, reviews = loadReviewSummaries()) {
+  const sessions = new Map()
+  const ids = new Map()
+  for (const review of reviews) {
+    const id = review.attemptId || review.id
+    ids.set(review.id,id)
+    const prior = sessions.get(id)
+    sessions.set(id, {id, module:review.module, origin:review.origin, createdAt:review.createdAt,
+      questionTypes:[...new Set([...(prior?.questionTypes || []), ...(review.questionTypes || [])])]})
+  }
+  return causeRecurrence([...sessions.values()],records.filter(r=>r.domain==='ielts').map(r=>({
+    reviewId:r.metadata?.attemptId || ids.get(r.metadata?.reviewId),
+    type:r.type, module:r.module, cause:r.errorCause,
+  })))
+}
+
 /** @param {object} review */
 export function saveReviewSummary(review) {
-  const reviews = loadReviewSummaries()
+  const reviews = scoredReviews()
   const summary = {
     id: review.id,
     module: review.module,
+    attemptId: review.attemptId || '',
+    origin: review.origin || 'manual',
+    fullPaper: review.fullPaper === true,
+    eligible: review.eligible !== false,
+    attemptTitle: review.attemptTitle || '',
+    attemptSeconds: review.attemptSeconds || 0,
+    questionTypes: review.questionTypes || [...new Set((review.questions || review.results || []).map(q=>q.type).filter(Boolean))],
     source: review.source || '未标注来源',
     title: review.title || '',
     total: review.total,
@@ -32,13 +79,13 @@ export function saveReviewSummary(review) {
   const index = reviews.findIndex(item => item.id === summary.id)
   if (index >= 0) reviews[index] = summary
   else reviews.unshift(summary)
-  saveIeltsValue(IELTS_KEYS.reviews, reviews.slice(0, 100))
+  saveIeltsValue(IELTS_KEYS.reviews, reviews)
   return summary
 }
 
 /** @param {string} id */
 export function deleteSavedFullSource(id) {
-  const reviews = loadReviewSummaries()
+  const reviews = scoredReviews()
   const next = reviews.map(review => review.id === id ? { ...review, fullSource: '' } : review)
   saveIeltsValue(IELTS_KEYS.reviews, next)
   return next
@@ -49,6 +96,7 @@ export function loadWritingProgress() {
   return {
     completed: Array.isArray(value?.completed) ? value.completed : [],
     submissions: value?.submissions && typeof value.submissions === 'object' ? value.submissions : {},
+    history: value?.history && typeof value.history === 'object' ? value.history : {},
   }
 }
 
@@ -66,7 +114,7 @@ export function loadSpeakingHistory() {
 /** @param {object} practice */
 export function saveSpeakingPractice(practice) {
   const history = loadSpeakingHistory()
-  const next = [{ ...practice, id: practice.id || `speaking-${Date.now()}`, createdAt: Date.now() }, ...history].slice(0, 50)
+  const next = [{ ...practice, id: practice.id || `speaking-${Date.now()}`, createdAt: Date.now() }, ...history]
   saveIeltsValue(IELTS_KEYS.speaking, next)
   return next
 }
@@ -105,7 +153,7 @@ export function saveMaterial({ module, source, passage, questions, questionsText
     }),
     updatedAt: Date.now(),
   }
-  const next = [entry, ...loadMaterials().filter(item => item.id !== id)].slice(0, 200)
+  const next = [entry, ...loadMaterials().filter(item => item.id !== id)]
   saveIeltsValue(IELTS_KEYS.materials, next)
   return entry
 }
@@ -144,7 +192,7 @@ export function getActiveMethod(module) {
   const methods = loadMethods().filter(method => method.module === module)
   const state = loadMethodState()
   if (state.active[module] === 'none') return null
-  return methods.find(method => method.id === state.active[module]) || methods[0] || null
+  return examView(methods.find(method => method.id === state.active[module]) || methods[0] || null)
 }
 
 /** @param {'reading'|'listening'} module @param {string} id  'none' turns methods off for the module */

@@ -41,7 +41,7 @@ it('copies only the selected title, including version and Chinese, without chang
   try{
     const copy=()=>screen.getByRole('button',{name:'复制P2题名'})
     expect(copy().disabled).toBe(true)
-    const title='Example V2 示例（版本二）'
+    const title='Seeing In The Sea V2 海中视觉（版本二）'
     fireEvent.change(screen.getAllByPlaceholderText('阅读篇名')[1],{target:{value:' '+title+' '}})
     fireEvent.click(screen.getByText('开始计时'))
     const state=localStorage.getItem('pair.subjects.v1')

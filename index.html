@@ -8,7 +8,7 @@
     <script>
       ;(() => {
         try {
-          const saved = localStorage.getItem('ielts-theme')
+          const saved = localStorage.getItem('lab-appearance')
           const theme = saved === 'light' || saved === 'dark'
             ? saved
             : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')

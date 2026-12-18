@@ -1,16 +1,21 @@
+import {reviewTerms} from '../domain/bulkReview.js'
+import { pronounce } from '../domain/speedDictation.js'
+import SpeedDictation from "./SpeedDictation.jsx"
+
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useIelts } from '../context/IeltsContext.jsx'
-import { browserSpeechAvailable, englishVoices, speakWithBrowser } from '../ai/tts.js'
+import { browserSpeechAvailable, englishVoices, localAccent, speakWithBrowser } from '../ai/tts.js'
 import { judgeAnswer } from '../core/index.js'
 import { buildDictationList, parseCustomWords, recordDictation } from '../domain/dictation.js'
 import { IELTS_KEYS, loadIeltsValue, saveIeltsValue } from '../../../services/storage/IeltsStore.js'
-import { Badge, Button, EmptyState, Field, Notice, PageHeader, Panel, SectionTitle, TextArea, TextInput } from '../components/ui.jsx'
+import { Badge, Button, EmptyState, Field, Notice, Panel, SectionTitle, TextArea, TextInput } from '../components/ui.jsx'
 
 const ACCENTS = [
   { lang: 'en-GB', label: '英音' },
-  { lang: 'en-AU', label: '澳音' },
   { lang: 'en-US', label: '美音' },
+  { lang: 'en-AU', label: '澳音' },
+  { lang: 'en-IN', label: '印度英语' },
 ]
 
 /**
@@ -18,13 +23,18 @@ const ACCENTS = [
  * 声音来自浏览器自带的语音合成，不用 key、不联网；没有真题音频（版权）。
  */
 export default function DictationPage() {
-  const { records } = useIelts()
+  const { records, allRecords } = useIelts()
+  const dueOnly=new URLSearchParams(useLocation().search).get('drill')==='due'
   const [history, setHistory] = useState(() => loadIeltsValue(IELTS_KEYS.dictation, { version: 1, words: {} }))
   const [customText, setCustomText] = useState('')
-  const [accent, setAccent] = useState('en-GB')
+  const [accent, setAccent] = useState(()=>ACCENTS.find(a=>a.lang===localStorage.getItem('irl-accent'))?.lang||'en-US')
   const [rate, setRate] = useState(0.85)
-  const [voices, setVoices] = useState([])
-  const [voiceName, setVoiceName] = useState('')
+  const [installed,setVoices]=useState([])
+  const voices=localAccent(installed,accent)
+  const [manualVoice, setVoiceName] = useState('')
+  const autoVoice=voices[0]
+  const preferred = voices.find(v=>v.name===manualVoice) || autoVoice
+  const voiceName = preferred?.name || ''
   const [index, setIndex] = useState(0)
   const [answer, setAnswer] = useState('')
   const [checked, setChecked] = useState(null)
@@ -34,7 +44,7 @@ export default function DictationPage() {
 
   useEffect(() => {
     if (!supported) return undefined
-    const load = () => setVoices(englishVoices(accent))
+    const load = () => setVoices(englishVoices(accent).filter(v=>v.localService))
     load()
     window.speechSynthesis.addEventListener?.('voiceschanged', load)
     return () => window.speechSynthesis.removeEventListener?.('voiceschanged', load)
@@ -46,11 +56,14 @@ export default function DictationPage() {
   const list = useMemo(() => {
     const fromMistakes = buildDictationList(records, startHistory)
     const custom = parseCustomWords(customText).filter(word => !fromMistakes.some(item => item.id === word.id))
-    return [...custom, ...fromMistakes]
-  }, [records, startHistory, customText])
+    const terms=reviewTerms(allRecords)
+    const ids=new Set(terms.map(t=>t.id))
+    return [...terms,...[...custom,...fromMistakes].filter(w=>!ids.has(w.id))]
+  }, [records, allRecords, startHistory, customText])
   const current = list[index % Math.max(1, list.length)]
 
-  const say = () => current && speakWithBrowser(current.say, { lang: accent, rate, voiceName })
+  const spoken = useMemo(() => current ? pronounce(current) : "", [current])
+  const say = () => current && preferred && speakWithBrowser(spoken, { lang: preferred.lang, rate, voiceName })
 
   const check = () => {
     if (!current || !answer.trim()) return
@@ -71,12 +84,10 @@ export default function DictationPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        eyebrow="DICTATION"
-        title="拼写听写"
-        description="把听力里“听到了但写错”的词集中重写：拼写、单复数、数字日期。系统念，你写，同一套规则判对错。"
-        actions={<Link to="/ielts/listening" className="btn-ghost text-xs">回听力复盘</Link>}
-      />
+      <SpeedDictation key={String(dueOnly)} dueOnly={dueOnly} known={history.words} custom={list} accent={accent} rate={rate} voiceName={voiceName}
+        accents={ACCENTS.map(a=>({...a,ready:localAccent(installed,a.lang).length>0}))}
+        onAccent={lang=>{window.speechSynthesis?.cancel();setVoiceName('');setAccent(lang);localStorage.setItem('irl-accent',lang)}}/>
+      <details><summary className="cursor-pointer py-2 font-semibold">经典听写 · 自选词和语音设置</summary>
       {!supported && <Notice tone="warning" title="这个浏览器不支持朗读">换 Chrome、Edge 或 Safari 就能用。也可以以后在设置里接自己 key 的第三方语音合成（接口已预留）。</Notice>}
       <Notice tone="info" title="声音从哪来">用浏览器和系统自带的英文语音（不联网、不用 key）。系统没有真题音频，也不会去找；口音和真实考试会有差别，练的是“听到能写对”。</Notice>
 
@@ -93,8 +104,8 @@ export default function DictationPage() {
                 {(history.words?.[current.id]?.streak || 0) >= 3 && <Badge tone="success">已连续写对 {history.words[current.id].streak} 次</Badge>}
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button onClick={say} disabled={!supported}>▶ 播放</Button>
-                <Button variant="subtle" onClick={() => speakWithBrowser(current.say, { lang: accent, rate: 0.6, voiceName })} disabled={!supported}>慢速再听</Button>
+                <Button onClick={say} disabled={!preferred}>▶ 播放</Button>
+                <Button variant="subtle" onClick={() => preferred && speakWithBrowser(spoken, { lang: preferred.lang, rate: 0.6, voiceName })} disabled={!preferred}>慢速再听</Button>
               </div>
               <Field label="听到什么写什么" hint="回车提交；答对按回车进入下一个。">
                 <TextInput
@@ -130,15 +141,10 @@ export default function DictationPage() {
           <Panel>
             <SectionTitle title="声音" />
             <div className="space-y-2">
-              <div className="flex gap-1.5">
-                {ACCENTS.map(item => (
-                  <button key={item.lang} type="button" onClick={() => setAccent(item.lang)} aria-pressed={accent === item.lang} className={`rounded-full border px-2.5 py-1 text-[11px] ${accent === item.lang ? 'border-accent-border bg-accent-soft text-accent' : 'border-border-soft text-fg-muted'}`}>{item.label}</button>
-                ))}
-              </div>
               {voices.length > 0 && (
-                <select aria-label="语音" className="w-full rounded-lg border border-border-soft bg-surface px-2 py-1.5 text-xs text-fg" value={voiceName} onChange={event => setVoiceName(event.target.value)}>
-                  <option value="">自动选择</option>
-                  {voices.map(voice => <option key={voice.name} value={voice.name}>{voice.name} · {voice.lang}</option>)}
+                <select aria-label="语音" className="w-full rounded-lg border border-border-soft bg-surface px-2 py-1.5 text-xs text-fg" value={manualVoice} onChange={event => setVoiceName(event.target.value)}>
+                  <option value="">自动选择 · {autoVoice.name}</option>
+                  {voices.map((voice,i) => <option key={voice.name+i} value={voice.name}>{voice.name} · {voice.lang}</option>)}
                 </select>
               )}
               <Field label={`语速 ${rate.toFixed(2)}`}>
@@ -152,6 +158,8 @@ export default function DictationPage() {
           </Panel>
         </aside>
       </div>
+      </details>
+      <Link className="text-sm text-fg-muted" to="/ielts/listening">← 听力复盘</Link>
     </div>
   )
 }

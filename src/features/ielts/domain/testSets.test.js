@@ -53,7 +53,9 @@ describe('whole-set reports', () => {
     expect(set.correct).toBe(33)
     expect(set.elapsedSeconds).toBe(3550)
     expect(set.accuracy).toBeCloseTo(0.825)
-    expect(set.estimate).toMatchObject({ raw: 33, total: 40, band: 7.5 })
+    expect(set.label).toBe('分篇最新合计')
+    expect(set.estimate).toBeNull()
+    expect(buildBandTrend(reports)).toEqual([])
   })
 
   test('incomplete sets are shown but never estimated', () => {
@@ -66,7 +68,7 @@ describe('whole-set reports', () => {
 
   test('band trend contains only complete sets and is chronological', () => {
     const completeListen = [1, 2, 3, 4].map(part => review(`l${part}`, 'listening', `Set C Part ${part}`, part, 9, 10, 300, 3000 + part))
-    const reports = buildTestSetReports([...READING, ...completeListen])
+    const reports = buildTestSetReports([...READING.slice(0,4).filter(r=>r.id!=='r1-old'), ...completeListen].map(r=>({...r,attemptId:r.module})))
     const trend = buildBandTrend(reports)
     expect(trend).toHaveLength(2)
     expect(trend[0].module).toBe('reading')
@@ -74,7 +76,7 @@ describe('whole-set reports', () => {
   })
 
   test('Markdown report contains time, part accuracy, estimate and trend caveat', () => {
-    const reports = buildTestSetReports(READING)
+    const reports = buildTestSetReports(READING.slice(0,4).filter(r=>r.id!=='r1-old').map(r=>({...r,attemptId:'mock'})))
     const set = reports.find(report => report.source.includes('Test 2'))
     const markdown = buildSetMarkdownReport(set, buildBandTrend(reports))
     expect(markdown).toContain('# IELTS 阅读整套复盘')

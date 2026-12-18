@@ -1,3 +1,4 @@
+import MethodImport from '../components/MethodImport.jsx'
 import { useMemo, useState } from 'react'
 import { parseStepsText, stepsToText } from '../data/methods.js'
 import { deleteMethod, getActiveMethod, loadMethods, loadReviewSummaries, saveMethod, setActiveMethod } from '../storage.js'
@@ -66,13 +67,40 @@ export default function MethodsPage() {
     }
   }
 
+  function renderMethod(original, current) {
+    const method=current?getActiveMethod(original.module):original
+    const used=reviews.filter(review=>review.methodId===original.id)
+    return <Panel key={original.id} className={current?'border-accent-border':''}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-base font-bold text-fg">{method.title}</h3>
+        {current&&<Badge tone="accent">{method.excerpt?'前五步摘录':method.compact?'考场版':'当前使用'}</Badge>}
+        {used.length>0&&<Badge>用过 {used.length} 篇</Badge>}
+        <div className="ml-auto flex flex-wrap gap-2">
+          {!current&&<Button className="text-xs" onClick={()=>{setActiveMethod(original.module,original.id);refresh()}}>用这个方法</Button>}
+          <Button variant="ghost" className="text-xs" onClick={()=>setEditing(toForm(original))}>{method.compact?'编辑原稿':'编辑'}</Button>
+          {(!original.builtin||original.edited)&&<Button variant="ghost" className="text-xs" onClick={()=>{
+            if(!window.confirm(original.builtin?'恢复成内置的原始版本？你的改动会丢掉。':'删除这个方法？已有复盘记录不受影响。'))return
+            deleteMethod(original.id)
+            refresh()
+          }}>{original.builtin?'恢复原版':'删除'}</Button>}
+        </div>
+      </div>
+      {current&&<MethodBody method={method}/>}
+      {(!current||method.compact)&&<details className="mt-3 text-xs text-fg-muted">
+        <summary className="cursor-pointer">查看原稿 · {original.steps.length} 步 · {original.metrics.length} 个指标</summary>
+        <MethodBody method={original}/>
+      </details>}
+    </Panel>
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="METHODS"
         title="做题方法"
-        description="先看懂方法再刷题。复盘时系统按你选的方法讲“下次在哪一步怎么做”，并记下方法的执行指标；分析页看这些指标有没有变好。方法可以改，也可以写你自己的。"
+        description="每科使用一份清单。其他方法可随时查看和切换。"
       />
+      {!editing && <details className="method-import"><summary className="cursor-pointer text-sm font-semibold text-accent">从 AI 对话导入方法</summary><MethodImport onSaved={() => {setMessage(''); refresh()}}/></details>}
       {message && <Notice tone="success">{message}</Notice>}
 
       {editing ? (
@@ -99,54 +127,39 @@ export default function MethodsPage() {
               <Button variant="subtle" className="text-xs" onClick={() => startNew(module.id)}>＋ 写我自己的{module.label}方法</Button>
             </div>
             {methods.filter(method => method.module === module.id).length === 0 && <p className="text-xs text-fg-faint">还没有{module.label}方法。</p>}
-            {methods.filter(method => method.module === module.id).map(method => {
-              const used = reviews.filter(review => review.methodId === method.id)
-              return (
-                <Panel key={method.id} className={active[module.id] === method.id ? 'border-accent-border' : ''}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-bold text-fg">{method.title}</h3>
-                      {active[module.id] === method.id && <Badge tone="accent">当前使用</Badge>}
-                      {method.builtin && <Badge>{method.edited ? '内置 · 你改过' : '内置'}</Badge>}
-                      <Badge tone="info">用过 {used.length} 篇</Badge>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {active[module.id] !== method.id && <Button className="text-xs" onClick={() => { setActiveMethod(module.id, method.id); refresh() }}>用这个方法</Button>}
-                      <Button variant="ghost" className="text-xs" onClick={() => setEditing(toForm(method))}>编辑</Button>
-                      {(!method.builtin || method.edited) && (
-                        <Button variant="ghost" className="text-xs" onClick={() => {
-                          if (!window.confirm(method.builtin ? '恢复成内置的原始版本？你的改动会丢掉。' : '删除这个方法？已有复盘记录不受影响。')) return
-                          deleteMethod(method.id)
-                          refresh()
-                        }}>{method.builtin ? '恢复原版' : '删除'}</Button>
-                      )}
-                    </div>
-                  </div>
-                  <p className="mt-2 text-xs leading-6 text-fg-muted">{method.summary}</p>
-                  <ol className="mt-3 grid gap-2 md:grid-cols-2">
-                    {method.steps.map(step => (
-                      <li key={step.title} className="rounded-xl border border-border-soft bg-surface p-3">
-                        <p className="text-xs font-bold text-fg">{step.title}</p>
-                        <ul className="mt-1.5 space-y-1 text-[11px] leading-5 text-fg-muted">{step.points.map(point => <li key={point}>· {point}</li>)}</ul>
-                      </li>
-                    ))}
-                  </ol>
-                  {method.fixes.length > 0 && (
-                    <div className="mt-3 overflow-x-auto">
-                      <table className="w-full min-w-[420px] text-left text-xs">
-                        <thead className="text-[10px] text-fg-faint"><tr><th className="py-1.5 pr-3">之前的做法</th><th className="py-1.5">现在修正</th></tr></thead>
-                        <tbody>{method.fixes.map(fix => <tr key={fix.before} className="border-t border-border-soft text-fg-muted"><td className="py-2 pr-3">{fix.before}</td><td className="py-2 text-fg">{fix.after}</td></tr>)}</tbody>
-                      </table>
-                    </div>
-                  )}
-                  {method.principles.length > 0 && <ul className="mt-3 space-y-1 text-[11px] leading-5 text-fg-muted">{method.principles.map(item => <li key={item}>◆ {item}</li>)}</ul>}
-                  {method.metrics.length > 0 && <p className="mt-3 text-[11px] text-fg-faint">执行指标：{method.metrics.map(metric => metric.label).join('、')}</p>}
-                </Panel>
-              )
-            })}
+            {methods.filter(m=>m.module===module.id&&m.id===active[module.id]).map(m=>renderMethod(m,true))}
+            {methods.some(m=>m.module===module.id&&m.id!==active[module.id])&&
+              <details className="space-y-2">
+                <summary className="cursor-pointer text-xs text-fg-muted">其他{module.label}方法 · {methods.filter(m=>m.module===module.id&&m.id!==active[module.id]).length} 份</summary>
+                {methods.filter(m=>m.module===module.id&&m.id!==active[module.id]).map(m=>renderMethod(m,false))}
+              </details>}
           </section>
         ))
       )}
     </div>
   )
+}
+
+function MethodBody({method}) {
+  return <>
+    <p className="mt-2 text-xs leading-6 text-fg-muted">{method.summary}</p>
+    <ol className="mt-3 grid gap-2 md:grid-cols-2">
+      {method.steps.map(step => (
+        <li key={step.title} className="rounded-xl border border-border-soft bg-surface p-3">
+          <p className="text-xs font-bold text-fg">{step.title}</p>
+          <ul className="mt-1.5 space-y-1 text-[11px] leading-5 text-fg-muted">{step.points.map(point => <li key={point}>· {point}</li>)}</ul>
+        </li>
+      ))}
+    </ol>
+    {method.fixes.length > 0 && (
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[420px] text-left text-xs">
+          <thead className="text-[10px] text-fg-faint"><tr><th className="py-1.5 pr-3">之前的做法</th><th className="py-1.5">现在修正</th></tr></thead>
+          <tbody>{method.fixes.map(fix => <tr key={fix.before} className="border-t border-border-soft text-fg-muted"><td className="py-2 pr-3">{fix.before}</td><td className="py-2 text-fg">{fix.after}</td></tr>)}</tbody>
+        </table>
+      </div>
+    )}
+    {method.principles.length > 0 && <ul className="mt-3 space-y-1 text-[11px] leading-5 text-fg-muted">{method.principles.map(item => <li key={item}>◆ {item}</li>)}</ul>}
+    {method.metrics.length > 0 && <p className="mt-3 text-[11px] text-fg-faint">执行指标：{method.metrics.map(metric => metric.label).join('、')}</p>}
+  </>
 }

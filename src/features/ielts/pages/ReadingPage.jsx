@@ -1,13 +1,15 @@
+import BulkReview from '../components/BulkReview.jsx'
 import { useMemo, useState } from 'react'
 import { useIelts } from '../context/IeltsContext.jsx'
-import { rawToBand, verifyEvidence } from '../core/index.js'
+import { Link } from 'react-router-dom'
+import { verifyEvidence } from '../core/index.js'
 import { READING_QUICK_TAGS, TYPE_LABELS } from '../data/causes.js'
 import { methodBrief } from '../data/methods.js'
 import { SAMPLE_READING } from '../data/samples.js'
 import { buildReadingReport } from '../domain/readingReport.js'
-import { evaluateQuestions, mistakeFromResult, reviewStats, seriesKey } from '../domain/review.js'
+import { evaluateQuestions, mistakeFromResult, reviewStats } from '../domain/review.js'
 import { addMistakeRecords } from '../../../services/storage/MistakesStore.js'
-import { getActiveMethod, loadReviewSummaries, saveReviewSummary } from '../storage.js'
+import { getActiveMethod, saveReviewSummary } from '../storage.js'
 import MethodCard from '../components/MethodCard.jsx'
 import PracticeTimer from '../components/PracticeTimer.jsx'
 import ReadingQuestionCard from '../components/ReadingQuestionCard.jsx'
@@ -82,6 +84,7 @@ export default function ReadingPage() {
       fullSource: text,
       elapsedSeconds: elapsedMinutes ? Number(elapsedMinutes) * 60 : 0,
       methodId: method?.id || '',
+      questionTypes: [...new Set(evaluated.map(q=>q.type))],
       ...computed,
     }
     setPassage(text)
@@ -202,17 +205,6 @@ export default function ReadingPage() {
   if (review) {
     const wrong = results.filter(result => !result.correct)
     const right = results.filter(result => result.correct)
-    const availableBand = (() => {
-      if (review.source === '未标注来源' || review.source === '原创示例，非真题') return null
-      const key = seriesKey(review.source)
-      const group = loadReviewSummaries().filter(item => item.module === 'reading' && seriesKey(item.source) === key)
-      if (new Set(group.map(item => item.id)).size < 3) return null
-      const total = group.reduce((sum, item) => sum + item.total, 0)
-      const raw = group.reduce((sum, item) => sum + item.correct, 0)
-      if (total < 37) return null
-      return { raw, total, band: rawToBand('reading-academic', raw) }
-    })()
-
     return (
       <div className="space-y-5">
         <PageHeader
@@ -279,8 +271,8 @@ export default function ReadingPage() {
               </Panel>
             )}
             <Panel>
-              <SectionTitle title="成绩估算" hint="同一套三篇都录入后才出现" />
-              {availableBand ? <p className="text-xs leading-6 text-fg-muted">本套原始分 {availableBand.raw}/{availableBand.total}，估算阅读 Band <strong className="text-fg">{availableBand.band.toFixed(1)}</strong>。按公开换算锚点近似估算，不是官方成绩。</p> : <p className="text-xs leading-6 text-fg-muted">同一套三篇还没录齐，暂不估分，免得用不完整的数据编成绩。</p>}
+              <SectionTitle title="单篇复盘" hint="只统计本次答题，不与其他场次混合估分" />
+              <Link to="/ielts/sets" className="text-xs text-accent">查看分篇合计与模考趋势 →</Link>
             </Panel>
             <Notice tone={settings.apiKey ? 'info' : 'warning'} title={settings.apiKey ? '当前使用真实模型' : '尚未配置模型'}>
               {settings.apiKey ? '每次讲解前会让你确认发送的内容。' : '判题、错题库、归因、报告不受影响；讲解可以选模拟反馈看流程。'}
@@ -294,13 +286,16 @@ export default function ReadingPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="READING REVIEW" title="阅读复盘" description="做完一篇，把原文、题目、答案贴进来：规则判对错，然后从你做题时卡住的地方讲起。" />
+      <PageHeader eyebrow="READING REVIEW" title="阅读复盘" description="整篇导入 AI 分析，或展开下方手动复盘进行规则判题。" />
+      <BulkReview module="reading" />
+      <details><summary className="cursor-pointer py-3 font-semibold">手动复盘 · 做题方法与规则判分</summary><div className="space-y-4">
       <MethodCard module="reading" method={method} />
       <ThreeBoxEntry module="reading" sample={sampleBoxes()} onStart={startReview} />
       <div className="grid gap-4 md:grid-cols-2">
         <PracticeTimer minutes={20} label="站内计时（可暂停，到点只提醒）" />
         <Notice tone="warning" title="版权边界">只粘贴你有权使用的材料。仓库不内置任何真题；示例均为原创。原文默认只在这次复盘里用，不长期保存。</Notice>
       </div>
+      </div></details>
     </div>
   )
 }

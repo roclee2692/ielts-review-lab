@@ -1,11 +1,13 @@
+import BulkReview from '../components/BulkReview.jsx'
 import { useMemo, useState } from 'react'
 import { useIelts } from '../context/IeltsContext.jsx'
-import { rawToBand, verifyEvidence } from '../core/index.js'
+import { Link } from 'react-router-dom'
+import { verifyEvidence } from '../core/index.js'
 import { LISTENING_CAUSES, LISTENING_QUICK_TAGS, TYPE_LABELS } from '../data/causes.js'
 import { SAMPLE_LISTENING } from '../data/samples.js'
-import { evaluateQuestions, mistakeFromResult, reviewStats, seriesKey } from '../domain/review.js'
+import { evaluateQuestions, mistakeFromResult, reviewStats } from '../domain/review.js'
 import { addMistakeRecords, updateMistakeRecord } from '../../../services/storage/MistakesStore.js'
-import { getActiveMethod, loadReviewSummaries, saveReviewSummary } from '../storage.js'
+import { getActiveMethod, saveReviewSummary } from '../storage.js'
 import MethodCard from '../components/MethodCard.jsx'
 import ThreeBoxEntry from '../components/ThreeBoxEntry.jsx'
 import PracticeTimer from '../components/PracticeTimer.jsx'
@@ -63,6 +65,7 @@ export default function ListeningPage() {
       saveFullSource, fullSource: text,
       elapsedSeconds: elapsedMinutes ? Number(elapsedMinutes) * 60 : 0,
       methodId: method?.id || '',
+      questionTypes: [...new Set(evaluated.map(q=>q.type))],
       ...computed,
     }
     // The original sample ships with example reflections; map them onto this run's question ids.
@@ -151,16 +154,6 @@ export default function ListeningPage() {
   }
 
   if (started) {
-    const availableBand = (() => {
-      if (review.source === '未标注来源' || review.source === '原创示例，非真题') return null
-      const key = seriesKey(review.source)
-      const group = loadReviewSummaries().filter(item => item.module === 'listening' && seriesKey(item.source) === key)
-      if (new Set(group.map(item => item.id)).size < 4) return null
-      const total = group.reduce((sum, item) => sum + item.total, 0)
-      const raw = group.reduce((sum, item) => sum + item.correct, 0)
-      if (total < 37) return null
-      return { raw, total, band: rawToBand('listening', raw) }
-    })()
     return (
       <div className="space-y-5">
         <PageHeader
@@ -277,8 +270,8 @@ export default function ListeningPage() {
               {summary && <div className="mt-3 space-y-2 border-t border-border-soft pt-3 text-xs leading-5 text-fg-muted"><Badge tone={summary.mock ? 'warning' : 'info'}>{summary.mock ? '模拟反馈' : '模型总结'}</Badge><p>{summary.overview}</p>{summary.nextActions?.map(action => <p key={action} className="rounded-lg bg-accent-soft px-2.5 py-2 text-fg">下次：{action}</p>)}</div>}
             </Panel>
             <Panel>
-              <SectionTitle title="估算分数段" hint="同一套四个 Part 都录入后才显示" />
-              {availableBand ? <p className="text-xs leading-6 text-fg-muted">本套原始分 {availableBand.raw}/{availableBand.total}，估算听力 Band <strong className="text-fg">{availableBand.band.toFixed(1)}</strong>。按公开换算锚点近似估算，不是官方成绩。</p> : <p className="text-xs leading-6 text-fg-muted">尚未集齐同一套四个 Part 的 37–40 题数据，因此不给出分数段，避免用不完整数据编造成绩。</p>}
+              <SectionTitle title="单篇复盘" hint="只统计本次答题，不与其他场次混合估分" />
+              <Link to="/ielts/sets" className="text-xs text-accent">查看分篇合计与模考趋势 →</Link>
             </Panel>
             <Notice tone={settings.apiKey ? 'info' : 'warning'} title={settings.apiKey ? '真实模型模式' : '未配置模型'}>
               {settings.apiKey ? '每次讲解前会展示将发送的文稿与答案。' : '判题、错题库、统计和计时不受影响；可选择模拟反馈完成演示。'}
@@ -292,7 +285,9 @@ export default function ListeningPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="LISTENING REVIEW" title="听力复盘" description="按一个 Part 复盘。系统不播放、不处理音频：贴文稿、题目、答案，判题后结合你的反思找到当时发生了什么。" />
+      <PageHeader eyebrow="LISTENING REVIEW" title="听力复盘" description="整篇导入 AI 分析，或展开下方手动复盘进行规则判题。" />
+      <BulkReview module="listening" />
+      <details><summary className="cursor-pointer py-3 font-semibold">手动复盘 · 做题方法与规则判分</summary><div className="space-y-4">
       {method && <MethodCard module="listening" method={method} />}
       {error && <Notice tone="danger">{error}</Notice>}
       <ThreeBoxEntry module="listening" sample={sampleBoxes()} onStart={startReview} />
@@ -300,6 +295,7 @@ export default function ListeningPage() {
         <PracticeTimer minutes={10} label="一个 Part 复盘计时（可选）" />
         <Notice tone="warning" title="不处理音频">系统不会上传、播放或保存音频。语音转文字由你的输入法完成，再把文本粘贴到“我的反思”。</Notice>
       </div>
+      </div></details>
     </div>
   )
 }

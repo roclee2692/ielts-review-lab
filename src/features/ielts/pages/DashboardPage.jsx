@@ -23,17 +23,17 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="IELTS REVIEW LAB"
-        title="做完题之后，真正开始学习"
-        description="判题确定、讲解可核对、错因能累积。这里不代替刷题，而是把每一次错误变成下一次可执行的练习。"
+        title="学习分析"
+        description="分开看实际判分、AI 复盘和近期学习记录。"
         actions={<Link to="/ielts/reading" className="btn-primary text-xs">开始阅读复盘</Link>}
       />
 
       <Notice tone="warning" title="素材与成绩边界">
-        内置内容均为原创示例，不是真题。分数换算只是估算，不代表官方成绩。原文/文稿默认只保留定位片段，只有你主动勾选才保存全文。
+        题库按来源区分官方样题、原创练习和个人材料。AI 复盘不折算成绩。
       </Notice>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatTile label="已完成复盘" value={reviews.length} hint="阅读文章 + 听力 Part" />
+        <StatTile label="已完成复盘" value={reviews.length} hint={'判分 '+reviews.filter(r=>r.origin!=='ai').length+' 篇段 · AI 复盘 '+reviews.filter(r=>r.origin==='ai').length+' 次'} />
         <StatTile label="错题记录" value={profile.total} tone="danger" hint="可筛选、可复练" />
         <StatTile label="写作节点" value={`${writing.completed.length}/${ladder.length}`} tone="info" hint="拿到反馈后才解锁下一步" />
         <StatTile label="目标分" value={settings.targetBand} tone="success" hint={`严格度：${settings.strictness === 'gentle' ? '温和' : settings.strictness === 'strict' ? '严格' : '标准'}`} />
@@ -54,9 +54,9 @@ export default function DashboardPage() {
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft font-mono text-xs font-bold text-accent">{MODULE_LABEL[review.module] || 'R'}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-bold text-fg">{review.source}</span>
-                    <span className="mt-0.5 block text-[11px] text-fg-faint">{new Date(review.createdAt).toLocaleDateString('zh-CN')} · 对 {review.correct}/{review.total}</span>
+                    <span className="mt-0.5 block text-[11px] text-fg-faint">{new Date(review.createdAt).toLocaleDateString('zh-CN')} · {review.origin==='ai' ? 'AI 复盘 · '+review.entryCount+' 条' : '对 '+review.correct+'/'+review.total}</span>
                   </span>
-                  <Badge tone={review.wrong ? 'warning' : 'success'}>{review.wrong ? `错 ${review.wrong}` : '全对'}</Badge>
+                  <Badge tone={review.wrong ? 'warning' : 'success'}>{review.origin==='ai' ? '未计分' : review.wrong ? `错 ${review.wrong}` : '全对'}</Badge>
                 </Link>
               ))}
             </div>
@@ -66,7 +66,7 @@ export default function DashboardPage() {
         <Panel>
           <SectionTitle title="弱点画像摘要" hint="只按已记录的数据统计" action={<Link to="/ielts/mistakes" className="text-xs text-accent no-underline">完整画像 →</Link>} />
           {profile.total === 0 ? (
-            <p className="text-xs leading-6 text-fg-muted">积累第一道错题后，这里会显示错因分布和最常错的题型，而不是空泛鼓励。</p>
+            <p className="text-xs leading-6 text-fg-muted">记下第一道错题后，这里会显示错因分布和最常错的题型。</p>
           ) : (
             <div className="space-y-3">
               <div className="rounded-xl border border-danger/25 bg-danger/10 p-3">

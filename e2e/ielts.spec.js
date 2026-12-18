@@ -10,7 +10,9 @@ async function chooseMock(page) {
 }
 
 test('阅读复盘：三个框录入 → 先说处境 → 模拟讲解（引用逐字校验）→ 多轮追问', async ({ page }) => {
+  await page.addInitScript(()=>localStorage.setItem('irl-ielts-methods', JSON.stringify({active:{reading:'parallel-reading'}, items:{}})))
   await page.goto('/ielts/reading')
+  await page.getByText('手动复盘 · 做题方法与规则判分').click()
   await expect(page.getByText('平行阅读法').first()).toBeVisible()
   await page.getByRole('button', { name: '载入原创示例（非真题）' }).click()
   await page.getByRole('button', { name: '识别并判题' }).click()
@@ -42,6 +44,7 @@ test('阅读复盘：三个框录入 → 先说处境 → 模拟讲解（引用�
 
 test('听力复盘：错题带中文反思，并标出推断依据', async ({ page }) => {
   await page.goto('/ielts/listening')
+  await page.getByText('手动复盘 · 做题方法与规则判分').click()
   await page.getByRole('button', { name: '载入原创示例（非真题）' }).click()
   await page.getByRole('button', { name: '识别并判题' }).click()
 
@@ -75,6 +78,24 @@ test('写作路径：直接地址不能越过锁定，提交反馈后解锁', as
   await expect(page.getByRole('heading', { name: '训练反馈' })).toBeVisible()
   await expect(page.getByText('模拟反馈').first()).toBeVisible()
 
+  await page.goto('/ielts')
+  await expect(page.getByText('继续写作')).toHaveCount(0)
+  await page.goto('/ielts/writing?step=t1-intro')
+  await page.getByText('粘贴自己的题目').click()
+  const prompt=page.getByPlaceholder(/粘贴你有权使用的题目/)
+  await prompt.fill('Compare the two cities.')
+  await answer.fill('The table compares two cities.')
+  await page.goto('/ielts')
+  await page.getByText('继续写作').click()
+  await expect(answer).toHaveValue('The table compares two cities.')
+  await expect(prompt).toHaveValue('Compare the two cities.')
+  await page.getByRole('button', {name:'提交并获取反馈'}).click()
+  await chooseMock(page)
+  await page.getByText('历次提交 · 2 份').click()
+  await page.reload()
+  await page.getByText('历次提交 · 2 份').click()
+  await page.locator('main details details > summary').last().click()
+  await expect(page.getByText(/^The line graph compares the percentage/)).toBeVisible()
   await page.goto('/ielts/writing?step=t1-overview')
   await expect(page.getByText('当前节点尚未解锁')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: /你的作答/ })).toBeVisible()
@@ -83,9 +104,9 @@ test('写作路径：直接地址不能越过锁定，提交反馈后解锁', as
 test('375px 明暗主题下新页面可访问且不横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/ielts')
-  const paths = ['/ielts', '/ielts/methods', '/ielts/reading', '/ielts/listening', '/ielts/dictation', '/ielts/mistakes', '/ielts/sets', '/ielts/review', '/ielts/writing', '/ielts/speaking', '/ielts/vocab', '/ielts/settings']
+  const paths = ['/ielts', '/ielts/analysis', '/ielts/companion', '/ielts/methods', '/ielts/reading', '/ielts/listening', '/ielts/dictation', '/ielts/mistakes', '/ielts/sets', '/ielts/review', '/ielts/writing', '/ielts/speaking', '/ielts/vocab', '/ielts/settings']
   for (const theme of ['dark', 'light']) {
-    await page.evaluate(value => localStorage.setItem('ielts-theme', value), theme)
+    await page.evaluate(value => localStorage.setItem('lab-appearance', value), theme)
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     for (const path of paths) {
@@ -102,7 +123,7 @@ test('整套视图：归并三篇阅读、趋势、Markdown 导出与打印样�
   await page.evaluate(() => {
     const now = Date.now()
     const make = (part, total, correct, offset) => ({
-      id: `e2e-set-${part}`,
+      id: `e2e-set-${part}`, attemptId: 'e2e-whole-sitting',
       module: 'reading',
       source: `E2E Set Passage ${part}`,
       partNumber: part,
@@ -171,6 +192,7 @@ test('答案册和自己的答案一个框；题集库重做只补答案；错�
   await page.goto('/ielts/reading')
   await page.evaluate(() => localStorage.clear())
   await page.reload()
+  await page.getByText('手动复盘 · 做题方法与规则判分').click()
   await page.getByLabel('来源').fill('自编 Test 1 Passage 1')
   await page.getByLabel('题目', { exact: true }).fill('Questions 1-2\nWrite TRUE, FALSE or NOT GIVEN.\n1 The garden opened before 2020.\n2 The council paid for it.\nQuestions 3\nWrite ONE WORD ONLY.\n3 Volunteers meet every Saturday ______.')
   await page.getByLabel('答案', { exact: true }).fill('1 TRUE ✓\n2 FALSE 我选NG\n3 morning | mornings')
@@ -181,6 +203,7 @@ test('答案册和自己的答案一个框；题集库重做只补答案；错�
 
   // 重做：从题集库载入，答案框只有答案册，系统停下来问“你当时写的是？”
   await page.goto('/ielts/reading')
+  await page.getByText('手动复盘 · 做题方法与规则判分').click()
   await page.getByLabel('题集库', { exact: true }).selectOption({ label: '自编 Test 1 Passage 1' })
   await page.getByRole('button', { name: '识别并判题' }).click()
   await expect(page.getByText('第 1、2、3 题只有答案册，你当时写的是？')).toBeVisible()
@@ -190,7 +213,7 @@ test('答案册和自己的答案一个框；题集库重做只补答案；错�
 
   await page.goto('/ielts/mistakes')
   await expect(page.getByRole('row', { name: /判断题规则混淆/ })).toContainText('0%')
-  await expect(page.getByText('平行阅读法 · 执行趋势')).toBeVisible()
+  await expect(page.getByText('整套阅读 · 选顺序、核证据、及时跳题 · 执行趋势')).toBeVisible()
 })
 
 test('拼写听写：错过的拼写/单复数集中重写，按同一套规则判', async ({ page }) => {
@@ -203,6 +226,7 @@ test('拼写听写：错过的拼写/单复数集中重写，按同一套规则�
     }))
   })
   await page.goto('/ielts/dictation')
+  await page.getByText('经典听写 · 自选词和语音设置').click()
   await page.getByLabel('听写答案').fill('slots')
   await page.getByLabel('听写答案').press('Enter')
   await expect(page.getByText('应为：slot（单复数）')).toBeVisible()
@@ -211,4 +235,62 @@ test('拼写听写：错过的拼写/单复数集中重写，按同一套规则�
   await page.getByLabel('听写答案').fill('slot')
   await page.getByLabel('听写答案').press('Enter')
   await expect(page.getByText('正确：slot')).toBeVisible()
+})
+
+test('伴随成绩、同场 AI 复盘、重计归档和学习记录文件往返',async({page})=>{
+  await page.goto('/ielts')
+  await page.getByText('打开伴随').click()
+  await page.getByPlaceholder('阅读篇名').first().fill('Gardens in cities')
+  await page.getByRole('button',{name:'整卷成绩'}).click()
+  await page.getByLabel('整卷 答对').fill('30')
+  await page.getByLabel('本场完整模考').check()
+  await page.getByText('粘贴 AI 复盘 · 关联本次练习').click()
+  const field=page.getByLabel('粘贴 AI 复盘 Markdown')
+  await field.fill('# 阅读复盘｜Gardens in cities\n## Q12\n- 问题：遗漏替换\n- 我的答案：one\n- 正确答案：two\n- 错因：同义替换没识别\n- 具体原因：没看懂')
+  await page.getByRole('button',{name:'确认入库 · 1 条'}).click()
+  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('pair.subjects.v1')))
+  const id=(await saved()).reading.attemptId
+  expect(id).toBeTruthy()
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('irl-mistake-records')).records[0]?.metadata.attemptId)).toBe(id)
+  await page.getByRole('button',{name:'结束练习'}).click()
+  page.once('dialog',dlg=>dlg.accept())
+  await page.getByRole('button',{name:'重计'}).click()
+  const next=await saved()
+  expect(next.reading.attemptId).not.toBe(id)
+  expect(next.reading.whole).toBeUndefined()
+  expect(next.readingHistory[0]).toMatchObject({attemptId:id,finished:true,whole:{correct:'30'}})
+  await page.goto('/ielts')
+  await page.getByText('最近伴随 · 阅读').click()
+  await expect(page.locator('#set-report')).toContainText('30/40')
+  await expect(page.locator('#set-report')).toContainText('同义替换没识别')
+  await page.goto('/ielts/settings')
+  const downloading=page.waitForEvent('download')
+  await page.getByRole('button',{name:/导出学习记录备份/}).click()
+  const file=await (await downloading).path()
+  await page.evaluate(()=>localStorage.clear())
+  await page.reload()
+  page.once('dialog',dlg=>dlg.accept())
+  await page.getByLabel('从导出文件恢复').setInputFiles(file)
+  await page.waitForFunction(()=>!!localStorage.getItem('pair.subjects.v1'))
+  await page.goto('/ielts')
+  await expect(page.locator('.day-banner')).toContainText('Gardens in cities')
+  expect(await saved()).toEqual(next)
+})
+
+test('隔日盲测只显示到期数量，练习前不显示上轮错拼、原词或首字母',async({page})=>{
+  await page.goto('/ielts')
+  await page.evaluate(()=>{
+    const at=Date.now()-86401000
+    const row={id:'meadow',word:'meadow',key:'meadow',value:'medow',finish:3000,limit:9000,
+      mode:'练习',book:true,plays:1,at,edits:0,clean:false,correct:false}
+    localStorage.setItem('irl-speed-dictation-v1',JSON.stringify({
+      rows:[row,{...row,word:'clock',id:'clock',key:'clock',at:Date.now()}],words:{},
+      runs:[{source:'错题本',at,mode:'练习',offset:0,count:2}]}))
+  })
+  await page.reload()
+  await expect(page.locator('.day-panel').first()).toContainText('1 个词已满')
+  await page.getByText('隔日盲测').click()
+  await expect(page.getByRole('button',{name:'测试',exact:true})).toHaveAttribute('aria-pressed','true')
+  await expect(page.locator('main')).not.toContainText(/meadow|medow|查看错题列表/)
+  await expect(page.getByLabel('错题首字母')).toHaveCount(0)
 })

@@ -11,6 +11,14 @@ export function englishVoices(lang = 'en-GB') {
   return voices.sort((a, b) => Number(b.lang.replace('_', '-') === lang) - Number(a.lang.replace('_', '-') === lang))
 }
 
+export function localAccent(voices, lang='en-US') {
+  const region = lang.replace('_','-').toLowerCase()
+  const preferred = {'en-us':'Samantha','en-gb':'Daniel','en-au':'Karen','en-in':'Aman'}[region]
+  const priority = v => Number(Boolean(preferred && v.name?.startsWith(preferred)))
+  return voices.filter(v=>v.localService && v.lang.replace('_','-').toLowerCase()===region)
+    .sort((a,b)=>priority(b)-priority(a))
+}
+
 export function speakWithBrowser(text, { lang = 'en-GB', rate = 0.95, voiceName = '' } = {}) {
   if (!browserSpeechAvailable()) return false
   window.speechSynthesis.cancel()
@@ -18,7 +26,11 @@ export function speakWithBrowser(text, { lang = 'en-GB', rate = 0.95, voiceName 
   utterance.lang = lang
   utterance.rate = rate
   const voice = englishVoices(lang).find(item => item.name === voiceName) || englishVoices(lang).find(item => item.lang.replace('_', '-') === lang)
-  if (voice) utterance.voice = voice
+  if (voiceName) {
+    const exact=localAccent(englishVoices(lang),lang).find(item=>item.name===voiceName)
+    if(!exact)return false
+    utterance.voice=exact
+  } else if (voice) utterance.voice = voice
   window.speechSynthesis.speak(utterance)
   return true
 }

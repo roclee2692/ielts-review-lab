@@ -60,7 +60,9 @@ describe('weakness profile', () => {
 
 describe('methods store', () => {
   beforeEach(() => localStorage.clear())
-  test('built-in parallel reading is active by default; edits override, delete restores', () => {
+  test('evidence method defaults and parallel reading remains selectable; edits override, delete restores', () => {
+    expect(getActiveMethod('reading')?.id).toBe('reading-evidence')
+    setActiveMethod('reading','parallel-reading')
     expect(getActiveMethod('reading')?.title).toBe('平行阅读法')
     const original = loadMethods().find(method => method.id === 'parallel-reading')
     saveMethod({ ...original, title: '平行阅读法（我的版本）' })

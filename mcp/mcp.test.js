@@ -150,8 +150,8 @@ describe('lighter entry and honest explanations', () => {
     expect(report).toContain('首次经过答案句没认出')
   })
 
-  test('method: built-in parallel reading by default, editable, recorded on reviews', () => {
-    expect(callTool(store, 'method', {}).text).toContain('平行阅读法')
+  test('method: evidence method by default, editable, recorded on reviews', () => {
+    expect(callTool(store, 'method', {}).text).toContain('选顺序、核证据、及时跳题')
     callTool(store, 'method', { action: 'save', method: { id: 'mine', module: 'reading', title: '我的方法', steps: [{ title: '先看题', points: ['a'] }] } })
     callTool(store, 'method', { action: 'use', method_id: 'mine' })
     expect(callTool(store, 'method', {}).text).toContain('我的方法')

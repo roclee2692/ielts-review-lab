@@ -48,7 +48,7 @@ function mergeCauseShares(parts) {
 function estimateBand(module, parts) {
   const total = parts.reduce((sum, part) => sum + Number(part.total || 0), 0)
   const raw = parts.reduce((sum, part) => sum + Number(part.correct || 0), 0)
-  if (total < 37 || total > 40) return null
+  if (total !== 40 || parts.some(p => !Number.isInteger(p.total) || p.total <= 0 || !Number.isInteger(p.correct) || p.correct < 0 || p.correct > p.total)) return null
   return {
     raw,
     total,
@@ -58,33 +58,32 @@ function estimateBand(module, parts) {
 }
 
 /**
- * Group review summaries by source series, keeping the latest attempt of each
- * expected part. Reading sets require 3 passages; listening sets require 4 parts.
+ * Keep a verified sitting immutable. Loose passages can form a study aggregate,
+ * but never provide a score for an exam that wasn't taken in one sitting.
  * @param {object[]} reviews
  */
 export function buildTestSetReports(reviews = []) {
   const groups = new Map()
   for (const review of reviews) {
-    if (!review || !REQUIRED_PARTS[review.module]) continue
-    const key = seriesKey(review.source || '')
-    if (!key) continue
-    const groupKey = `${review.module}|${key}`
-    if (!groups.has(groupKey)) groups.set(groupKey, { module: review.module, key, source: review.source, reviews: [] })
+    if (!review || review.origin === 'ai' || !REQUIRED_PARTS[review.module]) continue
+    const number = Number(review.partNumber) || extractPartNumber(review.source)
+    const attempt = review.attemptId || review.id?.match(/^(mock-\d+)-[012]$/)?.[1]
+    const whole = !!attempt && review.fullPaper === true && review.total === 40
+    if (!whole && (!Number.isInteger(number) || number < 1 || number > REQUIRED_PARTS[review.module])) continue
+    const key = attempt || seriesKey(review.source || '')
+    if (!key || (!attempt && key === '未标注来源')) continue
+    const groupKey = [review.module, attempt ? 'attempt' : 'study', key].join('|')
+    if (!groups.has(groupKey)) groups.set(groupKey, { module: review.module, key, attempt, whole, source: review.source, reviews: [] })
     groups.get(groupKey).reviews.push(review)
   }
 
   const reports = []
   for (const [id, group] of groups) {
-    const required = REQUIRED_PARTS[group.module]
+    const required = group.whole ? 1 : REQUIRED_PARTS[group.module]
     const sorted = [...group.reviews].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
     const byPart = new Map()
-    let unlabelled = 1
     for (const review of sorted) {
-      let number = Number(review.partNumber) || extractPartNumber(review.source)
-      if (!number) {
-        while (byPart.has(unlabelled)) unlabelled += 1
-        number = unlabelled++
-      }
+      const number = group.whole ? 1 : Number(review.partNumber) || extractPartNumber(review.source)
       byPart.set(number, { ...review, partNumber: number })
     }
     const parts = []
@@ -109,13 +108,18 @@ export function buildTestSetReports(reviews = []) {
     const completed = parts.length === required
     const total = parts.reduce((sum, part) => sum + part.total, 0)
     const correct = parts.reduce((sum, part) => sum + part.correct, 0)
-    const elapsedSeconds = parts.reduce((sum, part) => sum + part.elapsedSeconds, 0)
+    const elapsedSeconds = Number(sorted[0].attemptSeconds) || parts.reduce((sum, part) => sum + part.elapsedSeconds, 0)
+    const sitting = !!group.attempt && sorted.length === required && sorted.every(p=>p.eligible !== false)
+    const label = !group.attempt ? '分篇最新合计' : group.whole ? '整卷记录' : '同场练习'
+    const estimate = completed && sitting ? estimateBand(group.module, parts) : null
     const latestAt = Math.max(0, ...parts.map(part => part.createdAt))
     reports.push({
       id,
       module: group.module,
       source: group.source,
-      title: setDisplayName(group.source),
+      title: sorted[0].attemptTitle || setDisplayName(group.source),
+      label, whole: group.whole, sitting,
+      origin: sorted[0].origin,
       required,
       parts,
       missingParts,
@@ -127,8 +131,8 @@ export function buildTestSetReports(reviews = []) {
       elapsedSeconds,
       timedParts: parts.filter(part => part.elapsedSeconds > 0).length,
       latestAt,
-      estimate: completed ? estimateBand(group.module, parts) : null,
-      causeShares: mergeCauseShares(parts),
+      estimate,
+      causeShares: mergeCauseShares([...parts, {causeShares:sorted[0].attemptCauses}]),
     })
   }
 
@@ -141,7 +145,7 @@ export function buildTestSetReports(reviews = []) {
 /** @param {ReturnType<typeof buildTestSetReports>} reports */
 export function buildBandTrend(reports) {
   return reports
-    .filter(report => report.completed && report.estimate)
+    .filter(report => report.sitting && report.completed && report.estimate)
     .sort((a, b) => a.latestAt - b.latestAt)
     .map(report => ({
       id: report.id,
@@ -165,6 +169,7 @@ export function buildSetMarkdownReport(report, trend = []) {
     `# IELTS ${moduleName}整套复盘：${report.title}`,
     '',
     `- 来源标签：${report.source}`,
+    `- 统计方式：${report.label}`,
     `- 状态：${report.completed ? '完整' : `未完整（缺少 ${report.missingParts.join('、')}）`}`,
     `- 已记录用时：${formatDuration(report.elapsedSeconds)}${report.timedParts < report.parts.length ? `（${report.timedParts}/${report.required} 个部分记录了时间）` : ''}`,
     `- 合计：对 ${report.correct} / ${report.total}，正确率 ${(report.accuracy * 100).toFixed(1)}%`,
@@ -173,7 +178,7 @@ export function buildSetMarkdownReport(report, trend = []) {
     '',
     '| Part | 来源 | 正确率 | 用时 |',
     '|---|---|---:|---:|',
-    ...report.parts.map(part => `| ${part.partNumber} | ${escapeCell(part.source)} | ${(part.accuracy * 100).toFixed(1)}% (${part.correct}/${part.total}) | ${formatDuration(part.elapsedSeconds)} |`),
+    ...report.parts.map(part => `| ${report.whole?'整卷':part.partNumber} | ${escapeCell(part.source)} | ${(part.accuracy * 100).toFixed(1)}% (${part.correct}/${part.total}) | ${formatDuration(part.elapsedSeconds)} |`),
     '',
   ]
   if (!report.completed) {
@@ -182,7 +187,7 @@ export function buildSetMarkdownReport(report, trend = []) {
   if (report.estimate) {
     lines.push(`## 估算分数段`, '', `原始分 ${report.estimate.raw}/${report.estimate.total}，估算 Band **${report.estimate.band.toFixed(1)}**。`, '', '> 这是按公开锚点近似的估算，不是官方成绩。', '')
   } else {
-    lines.push('## 估算分数段', '', '数据不足 37 题或未收齐整套，因此不给出分数段。', '')
+    lines.push('## 估算分数段', '', '仅同一场次完整的 40 题可以估分，分篇合计和专项练习不进入趋势。', '')
   }
   if (report.causeShares.length) {
     lines.push('## 错因', '', '| 错因 | 数量 | 占比 |', '|---|---:|---:|', ...report.causeShares.map(item => `| ${escapeCell(item.cause)} | ${item.count} | ${(item.share * 100).toFixed(1)}% |`), '')
@@ -190,6 +195,6 @@ export function buildSetMarkdownReport(report, trend = []) {
   if (trend.length) {
     lines.push('## 整套估算变化', '', '| 完成时间 | 套题 | 估算 Band |', '|---|---|---:|', ...trend.map(item => `| ${new Date(item.at).toISOString().slice(0, 10)} | ${escapeCell(item.title)} | ${item.band.toFixed(1)} |`), '', '> 趋势仅用于观察自己的变化，不构成官方成绩记录。', '')
   }
-  lines.push('---', '', '由 CS Hub IELTS Lab 本地生成。报告不含保存的全文、API key 或模型输入全文。', '')
+  lines.push('---', '', '由 IELTS Review Lab 本地生成。报告不含保存的全文、API key 或模型输入全文。', '')
   return lines.join('\n')
 }

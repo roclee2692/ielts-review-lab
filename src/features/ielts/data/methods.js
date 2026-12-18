@@ -17,6 +17,23 @@
 /** @type {readonly StudyMethod[]} */
 export const BUILTIN_METHODS = Object.freeze([
   {
+    id: 'reading-evidence', module: 'reading', builtin: true,
+    title: '整套阅读 · 选顺序、核证据、及时跳题',
+    summary: '试行 17 / 20 / 23 分钟。第 17、37 分钟看进度，难题留到第二轮。',
+    steps: [
+      {title:'选顺序',points:['题组覆盖全文就平行读，局部摘要先圈范围。顺序题同时看当前题和下一题。']},
+      {title:'核关系',points:['核对谁对谁做了什么、修饰谁。判断题有反证才选 FALSE，证据不足选 NOT GIVEN。']},
+      {title:'卡住就换',points:['试行约 30 秒找不到就换线索，定位后约 60 秒仍不确定就暂填跳过。第三遍只查明确疑点。']},
+      {title:'回收时间',points:['局部摘要先试每组空数加 1 分钟，仍在出答案可继续。最后回查标记、单位和字数。']},
+    ],
+    fixes:[], principles:[],
+    metrics:[
+      {id:'rereads',label:'无效回读次数',hint:'回读后没有获得新证据。',fromTag:'reread'},
+      {id:'partial',label:'只匹配局部的题数',hint:'找到了关键词，漏掉关系或限制条件。'},
+      {id:'late',label:'未及时跳题次数',hint:'已说不出要验证什么，仍继续搜索。'},
+    ],
+  },
+  {
     id: 'parallel-reading',
     module: 'reading',
     builtin: true,
@@ -127,4 +144,43 @@ export function methodBrief(method) {
     ...method.steps.map(step => `${step.title}：${step.points.join(' ')}`),
     ...(method.principles.length ? [`原则：${method.principles.join(' ')}`] : []),
   ].join('\n').slice(0, 2500)
+}
+
+
+// A derived view only. Keep the user's original fields and metric identifiers in storage.
+export function examView(method) {
+  if (!method) return method
+  const reading = method.module === 'reading'
+  const long = method.steps.length > 5 || method.metrics.length > 3 ||
+    method.steps.some(s=>s.points.length>2) || method.principles.length>2 || method.fixes.length>2
+  if (!long) return method
+  const headings = method.steps.map(s=>s.title).join(' ')
+  const matches = reading ? [/平行阅读/, /时间分配/, /摘要填空/, /止损/, /判断题/]
+    : [/地图/, /改口/, /连续定位/, /拼写止损/, /预判/]
+  const fullCourse = method.steps.length>=15 && matches.every(re=>re.test(headings))
+  const target = reading ? [/无效回读/, /匹配验证|局部匹配|定位正确但答错/, /止损失败|未及时跳题/]
+    : [/上一题拖累/, /定位丢失/, /转折与改口|改口误判/]
+  const preferred = target.map(re=>method.metrics.find(m=>re.test(m.label))).filter(Boolean)
+  const metrics = [...new Set([...preferred,...method.metrics])].slice(0,3)
+  const view = {...method, compact:true, metrics, fixes:[], principles:[]}
+  if (fullCourse && reading) {
+    const base=BUILTIN_METHODS.find(m=>m.id==='reading-evidence')
+    return {...view, title:'阅读 · 题组与证据', steps:base.steps, summary:base.summary}
+  }
+  if (fullCourse) return {...view,title:'听力 · 跟住下一题',
+    summary:'先找下一题的信号。上一空没写完，也要保住后面的信息。',
+    steps:[
+      {title:'预读',points:['圈字数限制，判断空格要什么。选择题只记选项差异，地图先找起点和方向。']},
+      {title:'边听边写',points:['数字、字母按听到的分组输入。某一位卡住就留空，先接住下一组。']},
+      {title:'跟住变化',points:['转折后核对谁改了什么、双方是否同意。地图跟丢就找下一个明确地标。']},
+      {title:'切题与检查',points:['听到下一题的独特线索就切换。拼写别拖到下一空，最后查复数、单位和字数。']},
+    ]}
+  const seen = new Set()
+  const steps = method.steps.map(step=>({...step,points:step.points.filter(point=>{
+    const key=point.trim().toLowerCase()
+    if(seen.has(key))return false
+    seen.add(key)
+    return true
+  }).slice(0,1)})).filter(step=>step.points.length).slice(0,5)
+  return {...view,steps,excerpt:true}
 }

@@ -14,7 +14,7 @@ export const DICTATION_CAUSES = Object.freeze(['拼写或格式', '单复数', '
 export function buildDictationList(records, history = {}) {
   const byWord = new Map()
   for (const record of records) {
-    if (record?.domain !== 'ielts') continue
+    if (record?.metadata?.bulk || record?.domain !== 'ielts') continue
     const cause = record.ruleCause || record.errorCause || ''
     if (!DICTATION_CAUSES.includes(cause)) continue
     const key = String(record.correctAnswer || '').trim()
