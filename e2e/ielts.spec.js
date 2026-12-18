@@ -1,6 +1,37 @@
 import { test, expect } from '@playwright/test'
 
 test.describe.configure({ mode: 'serial' })
+
+// Deterministic local speech stub for the dictation lab (no network, fake clock friendly).
+async function stubDictationSpeech(page) {
+  await page.addInitScript(() => {
+    localStorage.clear()
+    window.__speech = { spoken: [] }
+    class FakeUtterance { constructor(text) { this.text = text } }
+    window.SpeechSynthesisUtterance = FakeUtterance
+    const voices = [
+      { name: 'Samantha', lang: 'en-US', localService: true }, { name: 'Alex', lang: 'en-US', localService: true },
+      { name: 'Daniel', lang: 'en-GB', localService: true }, { name: 'Kate', lang: 'en-GB', localService: true },
+      { name: 'Karen', lang: 'en-AU', localService: true }, { name: 'Lee', lang: 'en-AU', localService: true },
+    ]
+    let current = null
+    const synth = {
+      getVoices: () => voices,
+      speak(utterance) {
+        window.__speech.spoken.push({ text: utterance.text, voice: utterance.voice?.name || '' })
+        current = utterance
+        utterance.onstart?.()
+        setTimeout(() => { if (current === utterance) { current = null; utterance.onend?.() } }, 120)
+      },
+      cancel() { if (current) { const old = current; current = null; try { old.onerror?.({ error: 'canceled' }) } catch { /* ignore */ } } },
+      addEventListener() {}, removeEventListener() {},
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true })
+  })
+  await page.clock.install({ time: new Date('2026-12-18T10:00:00') })
+}
+
+
 test.setTimeout(60_000)
 
 async function chooseMock(page) {
@@ -216,25 +247,40 @@ test('答案册和自己的答案一个框；题集库重做只补答案；错�
   await expect(page.getByText('整套阅读 · 选顺序、核证据、及时跳题 · 执行趋势')).toBeVisible()
 })
 
-test('拼写听写：错过的拼写/单复数集中重写，按同一套规则判', async ({ page }) => {
-  await page.goto('/ielts')
-  await page.evaluate(() => {
-    localStorage.clear()
-    localStorage.setItem('irl-mistake-records', JSON.stringify({
-      version: 2, migratedAt: 1, algorithmScores: {},
-      records: [{ id: 'ielts:r:1', domain: 'ielts', module: 'listening', type: 'gap', source: '原创示例', questionSummary: 'x', userAnswer: 'slots', correctAnswer: 'slot', errorCause: '单复数', ruleCause: '单复数', createdAt: 1, metadata: {} }],
-    }))
-  })
-  await page.goto('/ielts/dictation')
-  await page.getByText('经典听写 · 自选词和语音设置').click()
-  await page.getByLabel('听写答案').fill('slots')
-  await page.getByLabel('听写答案').press('Enter')
-  await expect(page.getByText('应为：slot（单复数）')).toBeVisible()
-  await page.getByLabel('听写答案').fill('slot')
-  await page.getByRole('button', { name: '下一个' }).click()
-  await page.getByLabel('听写答案').fill('slot')
-  await page.getByLabel('听写答案').press('Enter')
-  await expect(page.getByText('正确：slot')).toBeVisible()
+test('听写训练：首屏列表练习，第一次错就地反馈，先练到这里只统计已作答题', async ({ page }) => {
+  await stubDictationSpeech(page)
+  await page.goto('/ielts/dictation', { waitUntil: 'domcontentloaded' })
+  const input = page.getByLabel('听写答案')
+  await expect(input).toBeVisible()
+  await page.clock.runFor(350)
+  const target = await page.evaluate(() => window.__speech.spoken.at(-1)?.text)
+  expect(target).toBeTruthy()
+  // Current answer and future words are hidden before reveal.
+  await expect(page.locator('.dlab-round')).not.toContainText(target)
+  await expect(page.locator('.dlab-future')).toHaveCount(9)
+  await expect(input).toBeFocused()
+
+  // First mistake: inline feedback keeps the input and auto-replays the correct word.
+  await input.fill('zzzz')
+  await input.press('Enter')
+  await expect(page.getByLabel(`正确拼写 ${target}`)).toBeVisible()
+  await expect(input).toHaveValue('zzzz')
+  await expect(page.getByText('已答 0 / 10')).toBeVisible()
+  await page.clock.runFor(200)
+  expect(await page.evaluate(() => window.__speech.spoken.at(-1)?.text)).toBe(target)
+
+  // Correcting in place → 已订正, auto-advance, no Enter required.
+  await input.fill(target)
+  await expect(page.getByText('已答 1 / 10')).toBeVisible()
+  await expect(page.locator('.dlab-answered').first()).toContainText('已订正')
+  await page.clock.runFor(300)
+
+  // 先练到这里 → partial settlement covers only the resolved question.
+  await page.getByRole('button', { name: '先练到这里' }).click()
+  await expect(page.locator('.settle-title')).toContainText('阶段结算')
+  await expect(page.locator('.settle-sub')).toContainText('只统计已作答的 1 题')
+  await expect(page.getByRole('button', { name: /续练剩余 9 个/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /强化错词 1 词/ })).toBeVisible()
 })
 
 test('伴随成绩、同场 AI 复盘、重计归档和学习记录文件往返',async({page})=>{

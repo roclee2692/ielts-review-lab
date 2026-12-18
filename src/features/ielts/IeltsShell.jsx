@@ -13,7 +13,7 @@ const NAV_ITEMS = [
   { href: '/ielts/methods', label: '做题方法', icon: 'M9 18h6M10 21h4M9 15C-5 -1 29 -1 15 15Z' },
   { href: '/ielts/reading', label: '阅读复盘', icon: 'M2 5q5-2 10 1 5-3 10-1v15q-5-2-10 0-5-2-10 0zM12 6v14' },
   { href: '/ielts/listening', label: '听力复盘', icon: 'M3 16v-4a9 9 0 1 1 18 0v4M3 13h4v7H5q-2 0-2-2zM21 13h-4v7h2q2 0 2-2z' },
-  { href: '/ielts/dictation', label: '拼写听写', icon: 'M3 10v4M7 6v12M12 2v20M17 7v10M21 10v4' },
+  { href: '/ielts/dictation', label: '听写训练', icon: 'M3 10v4M7 6v12M12 2v20M17 7v10M21 10v4' },
   { href: '/ielts/mistakes', label: '错题与弱点', icon: 'M5 3h14v18l-7-4-7 4zM12 7v3M12 13v.1' },
   { href: '/ielts/sets', label: '整套复盘', icon: 'M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5' },
   { href: '/ielts/review', label: '今日复习', icon: 'M3 5h18v16H3zM7 3v4M17 3v4M3 10h18M8 15l3 3 5-5' },

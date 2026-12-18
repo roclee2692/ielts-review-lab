@@ -1,0 +1,410 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import DictationLab from './DictationLab.jsx'
+
+let view
+let spoken = []
+
+function installSpeech() {
+  spoken = []
+  spoken.voices = []
+  let current = null
+  const synth = {
+    getVoices: () => [
+      { name: 'Samantha', lang: 'en-US', localService: true },
+      { name: 'Alex', lang: 'en-US', localService: true },
+      { name: 'Daniel', lang: 'en-GB', localService: true },
+      { name: 'Kate', lang: 'en-GB', localService: true },
+      { name: 'Karen', lang: 'en-AU', localService: true },
+      { name: 'Lee', lang: 'en-AU', localService: true },
+    ],
+    speak(utterance) {
+      spoken.push(utterance.text)
+      spoken.voices.push(utterance.voice?.name || '')
+      current = utterance
+      utterance.onstart?.()
+      setTimeout(() => {
+        if (current !== utterance) return
+        current = null
+        utterance.onend?.()
+      }, 40)
+    },
+    cancel() {
+      if (!current) return
+      const old = current
+      current = null
+      try {
+        old.onerror?.({ error: 'canceled' })
+      } catch {
+        /* ignore */
+      }
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  vi.stubGlobal('speechSynthesis', synth)
+  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(text) { this.text = text } })
+}
+
+const advance = ms => act(() => { vi.advanceTimersByTime(ms) })
+const renderLab = () => {
+  act(() => { view = render(<DictationLab />) })
+}
+const currentInput = () => screen.getByLabelText('听写答案')
+const saved = () => JSON.parse(localStorage.getItem('irl-dictation-lab-v1'))
+const wid = value => String(value).trim().toLowerCase()
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  localStorage.clear()
+  installSpeech()
+})
+
+afterEach(() => {
+  if (view) view.unmount()
+  view = undefined
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+describe('DictationLab · 首屏列表练习', () => {
+  it('starts in list practice, hides the current answer, gives first-mistake feedback and settles partially', () => {
+    renderLab()
+    advance(50)
+    expect(spoken).toHaveLength(1)
+    const target1 = spoken[0]
+    expect(screen.getByText('已答 0 / 10')).toBeTruthy()
+    expect(screen.getByText('计时中')).toBeTruthy()
+    // The current answer and future words are not rendered before reveal.
+    expect(document.querySelector('.dlab').textContent).not.toContain(target1)
+    expect(document.querySelectorAll('.dlab-future').length).toBe(9)
+
+    const input = currentInput()
+    expect(document.activeElement).toBe(input)
+
+    // First wrong answer: inline feedback, input kept, automatic replay of the correct word.
+    fireEvent.change(input, { target: { value: 'zzzz' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input.value).toBe('zzzz')
+    expect(screen.getByLabelText(`正确拼写 ${target1}`)).toBeTruthy()
+    expect(spoken[spoken.length - 1]).toBe(target1)
+    expect(screen.getByText('已答 0 / 10')).toBeTruthy()
+    expect(saved().activeRound.items[0]).toMatchObject({ firstAnswer: 'zzzz', firstCorrect: false, resolved: false })
+
+    // Correcting the original word in place records 已订正 and auto-advances without Enter.
+    fireEvent.change(input, { target: { value: target1 } })
+    expect(screen.getByText('已答 1 / 10')).toBeTruthy()
+    const firstRow = document.querySelector('.dlab-answered')
+    expect(firstRow.textContent).toContain('zzzz')
+    expect(firstRow.textContent).toContain(target1)
+    expect(firstRow.textContent).toContain('已订正')
+    expect(saved().activeRound.items[0]).toMatchObject({ firstCorrect: false, corrected: true, resolved: true })
+    expect(spoken[spoken.length - 1]).not.toBe(target1)
+
+    // Second word: exact match auto-passes while typing (no Enter needed).
+    advance(50)
+    const target2 = spoken[spoken.length - 1]
+    fireEvent.change(currentInput(), { target: { value: target2 } })
+    expect(screen.getByText('已答 2 / 10')).toBeTruthy()
+    expect(document.querySelectorAll('.dlab-answered')[1].textContent).toContain('一次写对')
+
+    // Third word: Tab skips and counts as resolved, with the draft kept.
+    advance(50)
+    const target3 = spoken[spoken.length - 1]
+    fireEvent.change(currentInput(), { target: { value: 'draft3' } })
+    fireEvent.keyDown(currentInput(), { key: 'Tab' })
+    expect(screen.getByText('已答 3 / 10')).toBeTruthy()
+    expect(document.querySelectorAll('.dlab-answered')[2].textContent).toContain('跳过')
+    expect(saved().activeRound.items[2]).toMatchObject({ skipped: true, firstAnswer: 'draft3', firstCorrect: false, resolved: true })
+    expect(spoken[spoken.length - 1]).not.toBe(target3)
+    advance(50)
+    // Leave an unsubmitted draft on the 4th question before settling early.
+    fireEvent.change(currentInput(), { target: { value: 'draft' } })
+
+    // 先练到这里 → partial settlement covering only the 3 resolved questions.
+    fireEvent.click(screen.getByRole('button', { name: '先练到这里' }))
+    expect(screen.getByText(/阶段结算/)).toBeTruthy()
+    expect(document.querySelector('.settle-sub').textContent).toContain('只统计已作答的 3 题')
+    expect(document.querySelector('.settle-rate').textContent).toContain('1/3')
+    expect(screen.getByRole('button', { name: /续练剩余 7 个/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /强化错词 2 词/ })).toBeTruthy()
+    const afterSettle = saved()
+    expect(afterSettle.activeRound).toMatchObject({ stage: 'settled', partial: true })
+    expect(afterSettle.activeRound.items.filter(item => item.resolved)).toHaveLength(3)
+    expect(afterSettle.queue.sort()).toEqual([wid(target1), wid(target3)].sort())
+
+    // Resume the remaining 7 with the draft still intact on the unanswered current question.
+    fireEvent.click(screen.getByRole('button', { name: /续练剩余 7 个/ }))
+    expect(screen.getByText('已答 3 / 10')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '列表' })).toBeTruthy()
+    expect(saved().activeRound).toMatchObject({ stage: 'answering', partial: false })
+    advance(50)
+    expect(currentInput().value).toBe('draft')
+  })
+
+  it('runs a full round, reports 100% timed accuracy and turns the primary action into 完成', () => {
+    renderLab()
+    advance(50)
+    for (let i = 0; i < 10; i++) {
+      const target = spoken[spoken.length - 1]
+      fireEvent.change(currentInput(), { target: { value: target } })
+      if (i < 9) expect(screen.getByText(`已答 ${i + 1} / 10`)).toBeTruthy()
+    }
+    expect(screen.getByText(/第 1 轮完成/)).toBeTruthy()
+    expect(document.querySelector('.settle-score').textContent.replace(/\s+/g, ' ').trim()).toBe('10 / 10')
+    expect(document.querySelector('.settle-summary').textContent).toContain('首答正确 10')
+    expect(document.querySelector('.settle-rate').textContent).toContain('100%（10/10）')
+    expect(screen.getByRole('button', { name: '完成' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /开始越刷越少 · 0 词/ }).disabled).toBe(true)
+
+    // 混合乱序 preview: 0 targets + 0 recent-new + 3 known = 3 words.
+    fireEvent.click(screen.getByRole('button', { name: '混合乱序' }))
+    expect(document.querySelector('.settle-preview').textContent).toContain('目标 0 + 新学 0 + 已会 3')
+    const startMixed = screen.getByRole('button', { name: /确认并开始混合乱序 · 3 词/ })
+    expect(startMixed.disabled).toBe(false)
+    fireEvent.click(startMixed)
+    expect(screen.getByText('已答 0 / 3')).toBeTruthy()
+    expect(saved().activeRound).toMatchObject({ origin: 'mixed', mode: 'practice' })
+    expect(saved().activeRound.items).toHaveLength(3)
+    expect(saved().rounds).toHaveLength(1)
+    expect(saved().rounds[0]).toMatchObject({ no: 1, stage: 'settled' })
+  })
+})
+
+describe('DictationLab · 强化跟写与直接重听写', () => {
+  it('strengthens wrong words inline with type-to-advance reps, then starts a blind retest', () => {
+    renderLab()
+    advance(50)
+    // Build three resolved items: 1 wrong+corrected, 1 correct, 1 skipped → 2 default targets.
+    const target1 = spoken[0]
+    fireEvent.change(currentInput(), { target: { value: 'zzzz' } })
+    fireEvent.keyDown(currentInput(), { key: 'Enter' })
+    fireEvent.change(currentInput(), { target: { value: target1 } })
+    advance(50)
+    const target2 = spoken[spoken.length - 1]
+    fireEvent.change(currentInput(), { target: { value: target2 } })
+    advance(50)
+    const target3 = spoken[spoken.length - 1]
+    fireEvent.keyDown(currentInput(), { key: 'Tab' })
+    advance(50)
+
+    fireEvent.click(screen.getByRole('button', { name: '先练到这里' }))
+    const strengthen = screen.getByRole('button', { name: /强化错词 2 词/ })
+    fireEvent.click(strengthen)
+    advance(60)
+
+    // First target auto-plays and opens inline without hiding the settlement list.
+    expect(document.querySelector('.fw-word').textContent).toBe(target1)
+    expect(document.querySelector('.settle').textContent).toContain('首答正确')
+    expect(document.querySelector('.fw-scope').textContent).toContain('词 1 / 2')
+    const fwInput = screen.getByLabelText('跟写输入')
+    expect(document.activeElement).toBe(fwInput)
+
+    // Three typed repetitions; every correct full match clears and advances the dots.
+    for (let rep = 1; rep <= 3; rep++) {
+      fireEvent.change(fwInput, { target: { value: target1[0] } })
+      fireEvent.change(fwInput, { target: { value: target1 } })
+      expect(document.querySelector('.fw-count').textContent).toContain(`${rep} / 3`)
+      if (rep < 3) expect(fwInput.value).toBe('')
+    }
+    advance(600)
+    // Second target is now expanded and playing.
+    expect(document.querySelector('.fw-word').textContent).toBe(target3)
+    expect(document.querySelector('.fw-scope').textContent).toContain('词 2 / 2')
+    expect(spoken[spoken.length - 1]).toBe(target3)
+    const fwInput2 = screen.getByLabelText('跟写输入')
+    for (let rep = 1; rep <= 3; rep++) {
+      fireEvent.change(fwInput2, { target: { value: target3[0] } })
+      fireEvent.change(fwInput2, { target: { value: target3 } })
+    }
+    advance(600)
+    // Last word done: panel closes and the settlement banner offers the next moves.
+    expect(screen.queryByLabelText('跟写输入')).toBeNull()
+    const banner = document.querySelector('.settle-follow-banner')
+    expect(banner.textContent).toContain('已跟写')
+    expect(banner.textContent).toContain('2')
+    expect(banner.textContent).toContain('现在盲听 2 词')
+
+    // Blind retest: new test round, entered before the audio ends (early) is allowed.
+    fireEvent.click(screen.getByRole('button', { name: /现在盲听 2 词/ }))
+    expect(screen.getByText('已答 0 / 2')).toBeTruthy()
+    expect(saved().activeRound).toMatchObject({ origin: 'retest', mode: 'test' })
+    expect(spoken[spoken.length - 1]).toBe(target1)
+    advance(50)
+    // Test mode does not auto-judge while typing; Enter submits.
+    fireEvent.change(currentInput(), { target: { value: target1 } })
+    expect(screen.getByText('已答 0 / 2')).toBeTruthy()
+    fireEvent.keyDown(currentInput(), { key: 'Enter' })
+    expect(screen.getByText('已答 1 / 2')).toBeTruthy()
+    advance(50)
+    fireEvent.change(currentInput(), { target: { value: 'nope' } })
+    fireEvent.keyDown(currentInput(), { key: 'Enter' })
+    expect(screen.getByText(/第 2 轮完成/)).toBeTruthy()
+    expect(document.querySelector('.settle-summary').textContent).toContain('首答错误 1')
+    // Shrinking queue keeps only the failed target.
+    expect(saved().queue).toEqual([wid(target3)])
+    expect(screen.getByRole('button', { name: /开始越刷越少 · 1 词/ }).disabled).toBe(false)
+  })
+})
+
+describe('DictationLab · 超时与看答案', () => {
+  it('keeps the answer hidden at timeout, lets the learner reveal or keep typing, and records corrections', () => {
+    renderLab()
+    advance(50)
+    const target = spoken[0]
+    fireEvent.change(currentInput(), { target: { value: 'wrng' } })
+    advance(20000)
+    expect(screen.getByText(/已超时：输入已保留，答案尚未揭晓/)).toBeTruthy()
+    expect(document.querySelector('.dlab').textContent).not.toContain(target)
+    expect(currentInput().value).toBe('wrng')
+    expect(saved().activeRound.items[0]).toMatchObject({ expired: true, revealed: false, resolved: false })
+
+    // Reveal shows the diff + meaning, but the first answer stays locked as wrong.
+    fireEvent.click(screen.getByRole('button', { name: '看答案' }))
+    expect(screen.getByLabelText(`正确拼写 ${target}`)).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: /^继续/ })[0])
+    expect(screen.getByText('已答 1 / 10')).toBeTruthy()
+    expect(document.querySelectorAll('.dlab-answered')[0].textContent).toContain('超时')
+    expect(document.querySelectorAll('.dlab-answered')[0].textContent).not.toContain('已订正')
+    expect(saved().activeRound.items[0]).toMatchObject({ expired: true, revealed: true, corrected: false, firstCorrect: false, resolved: true })
+
+    // Second item: keep typing blind after timeout and write it correctly → 已订正.
+    advance(50)
+    const target2 = spoken[spoken.length - 1]
+    fireEvent.change(currentInput(), { target: { value: 'x' } })
+    advance(20000)
+    expect(document.querySelector('.dlab').textContent).not.toContain(target2)
+    fireEvent.change(currentInput(), { target: { value: target2 } })
+    expect(screen.getByText('已答 2 / 10')).toBeTruthy()
+    expect(saved().activeRound.items[1]).toMatchObject({ expired: true, corrected: true, firstCorrect: false, resolved: true })
+    expect(document.querySelectorAll('.dlab-answered')[1].textContent).toContain('已订正')
+  })
+})
+
+
+describe('DictationLab · 恢复、越刷越少与换声复测', () => {
+  it('restores an unanswered question and its draft after reload, waiting for explicit resume', () => {
+    renderLab()
+    advance(50)
+    const target = spoken[0]
+    fireEvent.change(currentInput(), { target: { value: 'draft' } })
+    view.unmount()
+    spoken.length = 0
+    spoken.voices.length = 0
+    act(() => { view = render(<DictationLab />) })
+    expect(screen.getByText(/已恢复上次未提交的作答/)).toBeTruthy()
+    expect(currentInput().value).toBe('draft')
+    expect(spoken).toHaveLength(0)
+    expect(screen.queryByText('计时中')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /续听并计时/ }))
+    expect(spoken[0]).toBe(target)
+    advance(50)
+    expect(screen.getByText('计时中')).toBeTruthy()
+    expect(currentInput().value).toBe('draft')
+  })
+
+  it('starts a 越刷越少 round from the remaining queue and clears it after an independent pass', () => {
+    renderLab()
+    advance(50)
+    const target1 = spoken[0]
+    fireEvent.change(currentInput(), { target: { value: 'zzzz' } })
+    fireEvent.keyDown(currentInput(), { key: 'Enter' })
+    fireEvent.click(screen.getAllByRole('button', { name: /^继续/ })[0])
+    expect(screen.getByText('已答 1 / 10')).toBeTruthy()
+    for (let i = 1; i < 10; i++) {
+      const target = spoken[spoken.length - 1]
+      fireEvent.change(currentInput(), { target: { value: target } })
+    }
+    expect(screen.getByText(/第 1 轮完成/)).toBeTruthy()
+    expect(document.querySelector('.settle-preview').textContent).toContain('待练 1')
+    expect(saved().queue).toEqual([wid(target1)])
+    fireEvent.click(screen.getByRole('button', { name: /开始越刷越少 · 1 词/ }))
+    expect(screen.getByText('已答 0 / 1')).toBeTruthy()
+    expect(saved().activeRound).toMatchObject({ origin: 'shrink', targetIds: [wid(target1)] })
+    expect(saved().rounds).toHaveLength(1)
+    expect(spoken[spoken.length - 1]).toBe(target1)
+    advance(50)
+    fireEvent.change(currentInput(), { target: { value: target1 } })
+    expect(screen.getByText(/第 2 轮完成/)).toBeTruthy()
+    expect(saved().queue).toEqual([])
+    expect(saved().activeRound).toMatchObject({ origin: 'shrink', stage: 'settled' })
+    expect(document.querySelector('.settle-preview').textContent).toContain('待练 0')
+  })
+
+  it('opens 换声复测 in test mode with another voice and keeps voice retests out of the regular schedule', () => {
+    renderLab()
+    advance(50)
+    for (let i = 0; i < 10; i++) {
+      const target = spoken[spoken.length - 1]
+      fireEvent.change(currentInput(), { target: { value: target } })
+    }
+    expect(screen.getByText(/第 1 轮完成/)).toBeTruthy()
+    // Regular round: same US voice; voice retest "同口音换人" picks the second US voice (Alex).
+    expect(spoken.voices[0]).toBe('Samantha')
+    fireEvent.click(screen.getByRole('button', { name: /同口音换人/ }))
+    expect(screen.getByText('已答 0 / 10')).toBeTruthy()
+    expect(saved().activeRound).toMatchObject({ origin: 'voice', mode: 'test', voicePlan: { mode: 'samePerson' } })
+    expect(saved().rounds).toHaveLength(1)
+    expect(spoken.voices[spoken.voices.length - 1]).toBe('Alex')
+    for (let i = 0; i < 10; i++) {
+      const target = spoken[spoken.length - 1]
+      fireEvent.change(currentInput(), { target: { value: target } })
+      expect(screen.getByText(`已答 ${i} / 10`)).toBeTruthy()
+      fireEvent.keyDown(currentInput(), { key: 'Enter' })
+    }
+    expect(screen.getByText(/第 2 轮完成/)).toBeTruthy()
+    expect(document.querySelector('.settle-summary').textContent).toContain('首答正确 10')
+    // Changing only the accent: US → GB picks Daniel for the next test round.
+    fireEvent.click(screen.getByRole('button', { name: /换口音 · 英音/ }))
+    expect(saved().activeRound).toMatchObject({ origin: 'voice', mode: 'test', voicePlan: { mode: 'accent', accent: 'en-GB' } })
+    advance(50)
+    expect(spoken.voices[spoken.voices.length - 1]).toBe('Daniel')
+    // Answer one, settle partially, then save: voice retests never rewrite the schedule.
+    fireEvent.change(currentInput(), { target: { value: spoken[spoken.length - 1] } })
+    fireEvent.keyDown(currentInput(), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: '先练到这里' }))
+    expect(screen.getByText(/阶段结算/)).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: /结束并保存/ })[0])
+    const final = saved()
+    expect(final.activeRound).toBeNull()
+    expect(final.rounds.at(-1)).toMatchObject({ origin: 'voice', partial: true })
+    expect(final.queue).toEqual([])
+    expect(Object.values(final.words).every(ws => ws.status === 'known')).toBe(true)
+    expect(Object.keys(final.words)).toHaveLength(10)
+  })
+})
+
+describe('DictationLab · 键盘与重听计数', () => {
+  it('replays on a single Shift tap, ignores shifted capitals and Shift+Tab, and excludes extra replays from timed accuracy', () => {
+    renderLab()
+    advance(50)
+    const target = spoken[0]
+    const input = currentInput()
+    expect(spoken).toHaveLength(1)
+    // Shift + letter (capital input) must not replay.
+    fireEvent.keyDown(input, { key: 'Shift' })
+    fireEvent.keyDown(input, { key: 'A', shiftKey: true })
+    fireEvent.keyUp(input, { key: 'Shift' })
+    expect(spoken).toHaveLength(1)
+    // Shift+Tab stays a plain navigation combo: no skip and no replay.
+    fireEvent.keyDown(input, { key: 'Shift' })
+    fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })
+    fireEvent.keyUp(input, { key: 'Shift' })
+    expect(spoken).toHaveLength(1)
+    expect(screen.getByText('已答 0 / 10')).toBeTruthy()
+    // A single Shift tap replays once and records one extra replay.
+    fireEvent.keyDown(input, { key: 'Shift' })
+    fireEvent.keyUp(input, { key: 'Shift' })
+    expect(spoken).toHaveLength(2)
+    expect(spoken[1]).toBe(target)
+    expect(saved().activeRound.items[0]).toMatchObject({ extraReplays: 1, plays: 2 })
+    advance(50)
+    fireEvent.change(input, { target: { value: target } })
+    expect(screen.getByText('已答 1 / 10')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '先练到这里' }))
+    // Valid timed question, but the extra replay takes it out of the numerator.
+    expect(document.querySelector('.settle-rate').textContent).toContain('0%（0/1）')
+  })
+})
