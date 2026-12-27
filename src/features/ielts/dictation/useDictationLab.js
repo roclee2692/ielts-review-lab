@@ -1,3 +1,4 @@
+import { pronounce } from '../domain/speedDictation.js'
 // Session engine for the dictation lab: round lifecycle, playback sequence,
 // timers, persistence. Audio callbacks are guarded by a monotonically
 // increasing play token so stale callbacks can never start a timer or
@@ -5,7 +6,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { accentAvailability, listVoices, useSpeech } from './audio.js'
-import { accentLabel, nextAccent } from './core.js'
+import { offlineAvailable } from './offline.js'
+import { accentLabel, nextAccent, pickAccent, previousAccent } from './core.js'
 import {
   applySchedule, classifyRound, dateStr, estimateSeconds, freshWordState, independentPass,
   isCorrectAnswer, norm, tidy,
@@ -18,6 +20,15 @@ import {
 
 const AUTO_GAP = 420
 const LOOP_GAP = 700
+
+// Offline pack ships one clip per accent; treat those accents as available even
+// when the system has no local voice installed. Only when the probe confirmed
+// the index and every clip.
+function mergeOfflineCounts(counts, offlineReady) {
+  if (!offlineReady) return counts
+  for (const accent of ['en-US', 'en-GB', 'en-AU']) counts[accent] = Math.max(counts[accent] || 0, 1)
+  return counts
+}
 
 export function elapsedOf(item, at = Date.now()) {
   if (!item) return 0
@@ -94,8 +105,24 @@ export function useDictationLab() {
 
   function cfgFor(round, index) {
     const plan = round.voicePlan
-    const base = round.accent || stateRef.current.settings.accent
-    if (!plan || plan.mode === 'timed') return { accent: base, offset: round.voiceOffset || 0 }
+    const settings = stateRef.current.settings
+    const base = settings.accent || round.accent
+    if (!plan) {
+      const item = round.items[index]
+      const locked = item.firstSoundAt != null && item.accent ? item.accent : ''
+      // Balanced random: one of each accent per block of three; retests prefer a
+      // different accent than the one this word was last heard in.
+      const accent = pickAccent({
+        index,
+        plan: round.accentPlan,
+        lastAccent: previousAccent(stateRef.current.rounds, item.wordId, round.id),
+        random: !!settings.randomAccent,
+        base,
+        locked,
+      })
+      return { accent, offset: round.voiceOffset || 0 }
+    }
+    if (plan.mode === 'timed') return { accent: round.accent || base, offset: round.voiceOffset || 0 }
     if (plan.mode === 'samePerson') return { accent: base, offset: (round.voiceOffset || 0) + 1 }
     if (plan.mode === 'accent') return { accent: plan.accent || base, offset: 0 }
     if (plan.mode === 'mixed') {
@@ -136,7 +163,12 @@ export function useDictationLab() {
       gapTimerRef.current = null
     }
     speechRef.current.cancel()
-    speechRef.current.speak(item.word, { accent: cfg.accent, offset: cfg.offset, rate: st.settings.rate ?? 1 })
+    speechRef.current.speak(item.category==='number'?pronounce({say:item.word}):item.word, {
+      word: item.word,
+      accent: cfg.accent,
+      offset: cfg.offset,
+      rate: st.settings.rate ?? 1,
+    })
   }
 
   // ── playback ─────────────────────────────────────────────────────────────
@@ -174,7 +206,8 @@ export function useDictationLab() {
     if (!item0 || item0.resolved) return
     const token = playTokenRef.current
     const cfg = cfgFor(round0, index)
-    speechRef.current.speak(item0.word, {
+    speechRef.current.speak(item0.category==='number'?pronounce({say:item0.word}):item0.word, {
+      word: item0.word,
       accent: cfg.accent,
       offset: cfg.offset,
       rate: st.settings.rate ?? 1,
@@ -627,6 +660,7 @@ export function useDictationLab() {
     const token = playTokenRef.current
     speechRef.current.cancel()
     speechRef.current.speak(text, {
+      word: opts.word,
       accent: opts.accent || 'en-US',
       offset: opts.offset || 0,
       voiceName: opts.voiceName || '',
@@ -789,6 +823,19 @@ export function useDictationLab() {
     return true
   }
 
+  function trainLegacy(entries) {
+    const r=stateRef.current.activeRound
+    if (r?.stage==='answering') {
+      if (r.items.some(i=>i.resolved || i.firstAnswer!==null || i.draft)) {
+        notify('请返回当前轮，先结算或完成未提交的作答。','warn')
+        return false
+      }
+      cancelAudio()
+      commit({...stateRef.current,activeRound:null})
+    }
+    return startFreshRound({entries,note:'我的词表'})
+  }
+
   function startFreshRound(opts = {}) {
     const st0 = stateRef.current
     if (st0.activeRound && st0.activeRound.stage !== 'settled') return false
@@ -901,7 +948,7 @@ export function useDictationLab() {
       return false
     }
     const base = st.settings.accent
-    const counts = accentAvailability(listVoices())
+    const counts = mergeOfflineCounts(accentAvailability(listVoices()), speech.offline?.ready ?? offlineAvailable())
     let voicePlan
     let label
     let budgetFactor = 1
@@ -1221,17 +1268,18 @@ export function useDictationLab() {
   }, [])
 
   const activeRound = state.activeRound
-  const accentCounts = useMemo(() => accentAvailability(speech.voices), [speech.voices])
+  const offlineReady = speech.offline?.ready ?? false
+  const accentCounts = useMemo(() => mergeOfflineCounts(accentAvailability(speech.voices), offlineReady), [speech.voices, offlineReady])
 
   return {
     state, settings: state.settings, activeRound, now, notice, saveError,
-    supported: speech.supported, voices: speech.voices, accentCounts,
+    audioSource: speech.source, offline: speech.offline, supported: speech.supported, voices: speech.voices, accentCounts,
     elapsedOf,
     notify, clearNotice: () => setNoticeState(null), retrySave, stopAudio: cancelAudio, stopAudioToken,
     submitEnter, changeDraft, skipCurrent, continueAfterWrong, revealAnswer,
     replayCurrent, previewFromRound, playOne, resumeCurrent, retryWithAccent, setReplays,
     settleActive, resumePartial, endAndSave,
-    startFreshRound, startShrinkRound, startMixedRound, startRetestRound, startVoiceRetestRound,
+    trainLegacy, pauseForPreview, startFreshRound, startShrinkRound, startMixedRound, startRetestRound, startVoiceRetestRound,
     startShrinkFromQueue,
     setCause, toggleRemoved, toggleFavorite, addMixedToQueue, undoAudioReport, scheduleWord, setNextPlan,
     importCustomWords, updateSettings, resetAll, addContextTest, addPairLog,

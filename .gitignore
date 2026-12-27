@@ -39,3 +39,15 @@ _artifact_reviews/
 
 # local handoff notes (contain machine paths)
 CONTEXT.md
+
+# IELTS Review Lab 1.0 freeze: local-only generated/private outputs
+# (keep on disk; never include in a public snapshot)
+/docs/qa/blind-listening.html
+/docs/ielts/PLAN_0.9.5.md
+/CONTEXT.md
+/docs/ielts/CONTEXT.md
+/BLUEPRINT.md
+/docs/ielts/BLUEPRINT.md
+/docs/qa/audio-scan-report.json
+/docs/qa/reading-bank-audit.json
+/docs/qa/reading-bank-fix-stats.json

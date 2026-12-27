@@ -41,9 +41,13 @@ private final class Store {
 @MainActor
 final class BankBridge:NSObject,WKScriptMessageHandlerWithReply {
     private let ctx=JSContext()!
+    private var clipIndex:[String:String]?
+    private var bankStatus:String?
     private var mediaFolder:URL!
     private lazy var bar=TimerBar()
     private weak var mainWindow:NSWindow?
+    private weak var attachedMainWindow:NSWindow?
+    private weak var attachedWebView:WKWebView?
     private var timerPanel:NSPanel?
     init(resources:URL,smoke:Bool) throws {
         super.init()
@@ -66,13 +70,72 @@ final class BankBridge:NSObject,WKScriptMessageHandlerWithReply {
         ctx.evaluateScript(try String(contentsOf:resources.appendingPathComponent("engine.js"),encoding:.utf8))
         if let exception=ctx.exception {print(exception.toString() ?? "engine"); throw CocoaError(.fileReadCorruptFile)}
     }
+    func attach(window:NSWindow,webView:WKWebView){
+        attachedMainWindow=window
+        attachedWebView=webView
+        bar.attach(window:window,webView:webView)
+    }
+    var hasActiveExamSession:Bool { bar.hasActiveExamSession }
+    func showMainWindow(){
+        bar.showMainWindow()
+    }
     func userContentController(_ userContentController: WKUserContentController, didReceive message:WKScriptMessage, replyHandler:@escaping (Any?,String?)->Void){
         guard message.frameInfo.isMainFrame,message.frameInfo.request.url?.isFileURL==true,
               var input=message.body as? [String:Any],let op=input["op"] as? String,
-              ["list","start","get","save","submit","pickFile","pickAudio","media","copyTitle","checkpoint","companionApp","pin","booklet","timer","testBar","personalWords","jiufenHistory","jiufenReview"].contains(op) else {replyHandler(nil,"无效操作");return}
+              ["list","start","get","save","submit","pickFile","pickAudio","media","copyTitle","checkpoint","companionApp","pin","booklet","timer","testBar","examState","floatingTimer","examTestCommand","wordClip","wordBank","personalWords","jiufenHistory","jiufenReview"].contains(op) else {replyHandler(nil,"无效操作");return}
         do {
+            if op=="wordClip" {
+                var folder=mediaFolder!
+                if CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--check-words") {
+                    folder=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:false).appendingPathComponent("IELTS Review Lab")
+                }
+                let dir=folder.resolvingSymlinksInPath().appendingPathComponent("voices-v1",isDirectory:true)
+                func read(_ name:String)->Data? {
+                    let url=dir.appendingPathComponent(name)
+                    guard url.resolvingSymlinksInPath().path==url.path,
+                          let info=try? url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey]),
+                          info.isRegularFile==true, let size=info.fileSize, size>0, size<524288 else {return nil}
+                    return try? Data(contentsOf:url)
+                }
+                if clipIndex==nil, let bytes=read("index.json") {
+                    clipIndex=try? JSONDecoder().decode([String:String].self,from:bytes)
+                }
+                guard let region=input["region"] as? String, ["GB","US","AU"].contains(region),
+                      let word=input["word"] as? String, let code=clipIndex?[word],
+                      code.count==24, code.allSatisfy({$0.isHexDigit}),
+                      let bytes=read("\(code)-\(region).mp3") else {replyHandler("",nil);return}
+                replyHandler(bytes.base64EncodedString(),nil)
+                return
+            }
+            if op=="wordBank" {
+                if let cached=bankStatus { replyHandler(cached,nil); return }
+                var folder=mediaFolder!
+                if CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--check-words") {
+                    folder=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:false).appendingPathComponent("IELTS Review Lab")
+                }
+                let dir=folder.resolvingSymlinksInPath().appendingPathComponent("voices-v1",isDirectory:true)
+                let fm=FileManager.default
+                func payload(_ ready:Bool,_ words:Int,_ clips:Int,_ reason:String)->String {
+                    "{\"ready\":\(ready),\"words\":\(words),\"clips\":\(clips),\"reason\":\"\(reason)\"}"
+                }
+                guard let bytes=try? Data(contentsOf:dir.appendingPathComponent("index.json")),
+                      let map=try? JSONDecoder().decode([String:String].self,from:bytes), !map.isEmpty else {
+                    bankStatus=payload(false,0,0,"index-missing"); replyHandler(bankStatus,nil);return
+                }
+                var clips=0
+                for (_,code) in map {
+                    for region in ["GB","US","AU"] {
+                        let file=dir.appendingPathComponent("\(code)-\(region).mp3").path
+                        if let attrs=try? fm.attributesOfItem(atPath:file), let size=attrs[.size] as? NSNumber, size.intValue>0 { clips += 1 }
+                    }
+                }
+                let ready=clips==map.count*3
+                bankStatus=payload(ready,map.count,clips,ready ? "" : "clips-missing")
+                replyHandler(bankStatus,nil)
+                return
+            }
             if op=="checkpoint" {
-                guard let key=input["key"] as? String, ["pair.subjects.v1","pair.pulse.v1","pair.jiufen.v1"].contains(key) else {replyHandler(nil,"key");return}
+                guard let key=input["key"] as? String, ["pair.subjects.v1","pair.pulse.v1","pair.jiufen.v1","irl-exam-session-v1"].contains(key) else {replyHandler(nil,"key");return}
                 let target=mediaFolder.appendingPathComponent(key+".json")
                 if let text=input["text"] as? String {
                     let data=Data(text.utf8)
@@ -109,8 +172,24 @@ final class BankBridge:NSObject,WKScriptMessageHandlerWithReply {
                 guard try file.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink != true else {replyHandler(nil,"不支持链接文件");return}
                 replyHandler(try String(contentsOf:file,encoding:.utf8),nil);return
             }
+            if op=="examState" {
+                let state=(input["state"] as? [String:Any]) ?? [:]
+                bar.updateExamState(state,webView:message.webView ?? attachedWebView,mainWindow:mainWindow ?? attachedMainWindow)
+                replyHandler("ok",nil);return
+            }
+            if op=="floatingTimer" {
+                let enabled=(input["enabled"] as? Bool) ?? (input["on"] as? Bool) ?? false
+                bar.setFloatingTimerEnabled(enabled,notifyEngine:false)
+                replyHandler("{\"enabled\":\(bar.isFloatingTimerEnabled ? "true" : "false")}",nil);return
+            }
+            if op=="examTestCommand",CommandLine.arguments.contains("--smoke-test") {
+                bar.runSmokeCommand(input) { payload in
+                    replyHandler(payload,nil)
+                }
+                return
+            }
             if op=="timer" {
-                bar.update(input,message.webView)
+                bar.update(input,message.webView ?? attachedWebView)
                 replyHandler("{}",nil);return
             }
             if op=="testBar",CommandLine.arguments.contains("--smoke-test") {
@@ -147,6 +226,7 @@ final class BankBridge:NSObject,WKScriptMessageHandlerWithReply {
                     panel.orderOut(nil)
                     timerPanel=nil
                     mainWindow=nil
+                    bar.attach(window:main,webView:web)
                 }
                 replyHandler("{}",nil);return
             }

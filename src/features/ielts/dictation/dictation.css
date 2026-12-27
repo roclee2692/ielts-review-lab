@@ -598,3 +598,46 @@
 @media (prefers-reduced-motion: reduce) {
   .dlab *, .dlab *::before, .dlab *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
 }
+
+.dlab-voice-pick { margin-left: 10px; }
+.dlab-voice-source { margin-left: 10px; opacity: 0.78; }
+
+.fw-fragment mark, .fw-hint mark { background: var(--dl-tint); color: var(--dl-brand); border-radius: 4px; padding: 0 2px; }
+.fw-stages { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.fw-stage { font-size: 11.5px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--dl-line); color: var(--dl-sub); }
+.fw-stage[data-state="now"] { background: var(--dl-tint); color: var(--dl-brand); border-color: var(--dl-brand); font-weight: 700; }
+.fw-stage[data-state="done"] { color: var(--dl-brand); }
+
+.settle-diagnosis { font-size: 11.5px; color: var(--dl-sub); background: var(--dl-panel); border: 1px solid var(--dl-line); border-radius: 6px; padding: 1px 7px; }
+.settle-diagnosis.tone-heard-other, .settle-diagnosis.tone-spelling { color: var(--dl-brand); }
+.settle-diagnosis.tone-audio { color: var(--dl-warn, var(--dl-brand)); }
+.stats-shift { margin: 10px 0 4px; font-size: 13px; color: var(--dl-ink); }
+
+/* Auto-discovered confusable pairs (from the learner's own errors) */
+.pair-auto { display: grid; gap: 10px; margin-bottom: 18px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.pair-auto-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.pair-auto-title small { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--text-tertiary); }
+
+/* Spelling mnemonic panel (settlement rows) */
+.mnemonic-panel { display: grid; gap: 8px; margin: 0 14px 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.mnemonic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mnemonic-head h4 { margin: 0; font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.mnemonic-close { border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary); border-radius: 8px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.mnemonic-close:hover { border-color: var(--border-strong); color: var(--text-primary); }
+.mnemonic-row { display: grid; gap: 4px; }
+.mnemonic-cap { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--text-tertiary); }
+.mnemonic-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mnemonic-chip { border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--text-primary); border-radius: 8px; padding: 2px 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; }
+.mnemonic-compare { margin: 0; font-size: 12px; color: var(--text-secondary); display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.mnemonic-compare s { color: var(--red); }
+.mnemonic-compare strong { color: var(--green); }
+.mnemonic-diff { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--text-muted); }
+.mnemonic-history, .mnemonic-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--text-secondary); }
+.mnemonic-roots { margin: 0; padding-left: 16px; font-size: 11px; line-height: 1.6; color: var(--text-secondary); }
+.mnemonic-roots b { color: var(--text-primary); }
+.mnemonic-ai { display: grid; gap: 6px; }
+.mnemonic-ai-card { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: 11px; line-height: 1.6; color: var(--text-secondary); }
+.mnemonic-ai-card b { color: var(--text-primary); }
+.mnemonic-ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mnemonic-badge { border-radius: 999px; padding: 1px 8px; font-size: 10px; font-weight: 700; border: 1px solid color-mix(in srgb, var(--green) 40%, transparent); color: var(--green); }
+.mnemonic-badge.mock { border-color: color-mix(in srgb, var(--yellow) 45%, transparent); color: var(--yellow); }

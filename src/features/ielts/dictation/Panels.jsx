@@ -4,7 +4,7 @@ import {
 } from './core.js'
 import { DEFAULT_SETTINGS } from './data.js'
 import { allCompletedRounds, availableEntries, bankEntries, collectWordStats, entryFor } from './store.js'
-import { aggregateStats, buildWeekly, fmtDateTime, fmtSec, itemTag, pad2 } from './uiHelpers.js'
+import { aggregateStats, buildWeekly, fmtDateTime, fmtSec, itemTag, masteryStats, pad2 } from './uiHelpers.js'
 
 // ── Idle: 没有进行中的轮次 ──────────────────────────────────────────────────
 
@@ -30,7 +30,7 @@ export function IdleView({ lab, onTab }) {
         <h2>练的时候，错一次就看清、听清。<br /><span>测的时候，隔一轮、换个声音，看看自己还认不认得。</span></h2>
         <p className="dlab-lead">
           首屏默认进入列表练习：每行永久显示本轮正确词，只遮当前未揭晓的答案与未来题；第一次错就原地给出差异、释义和发音。
-          声音来自浏览器 / 系统本地合成的英语声线，不是真题原音；没有合法句音时明确标缺口，不用 TTS 冒充。
+          声音优先使用本机离线神经语音（美音 Jenny / 英音 Sonia / 澳音 Natasha），缺失时回退到系统合成音；都不是真题原音，没有合法句音时明确标缺口，不用 TTS 冒充。
         </p>
       </div>
 
@@ -103,7 +103,7 @@ export function IdleView({ lab, onTab }) {
 
       <div className="idle-facts">
         <span><b>本地优先</b> 学习记录只保存在当前浏览器；不联网、不调用模型 API。</span>
-        <span><b>合成音说明</b> 演示词库使用系统本地英语合成音（Samantha / Daniel / Karen 等，取决于系统已安装声线），不代表真题原音。</span>
+        <span><b>语音说明</b> 个人词表优先播放本机离线神经语音（Jenny / Sonia / Natasha），缺失词回退系统合成音；训练模拟句与辨音样本由系统合成音生成，均不代表真题原音。</span>
         <span><b>不可用即标出</b> 某个口音没有声线时会明确缺失，不用别的口音冒充；未播放的题不计入限时统计。</span>
       </div>
     </section>
@@ -431,6 +431,7 @@ export function PlanPanel({ lab }) {
 export function StatsPanel({ lab }) {
   const state = lab.state
   const agg = useMemo(() => aggregateStats(state), [state])
+  const mastery = useMemo(() => masteryStats(state), [state])
   const weekly = useMemo(() => buildWeekly(state), [state])
   const suggestion = weeklySuggestion(weekly)
   const rounds = allCompletedRounds(state)
@@ -457,6 +458,10 @@ export function StatsPanel({ lab }) {
   }, [rounds])
 
   const regular = agg.rows[0]
+  const voiceRow = agg.rows.find(row => row.id === 'voice')
+  const accentShift = regular.valid && voiceRow?.valid
+    ? { regularRate: regular.timedRate, voiceRate: voiceRow.timedRate, delta: Math.round((regular.timedRate - voiceRow.timedRate) * 100), regularN: regular.valid, voiceN: voiceRow.valid }
+    : null
   const pct = value => (value == null ? '—' : `${Math.round(value * 100)}%`)
 
   return (
@@ -493,6 +498,16 @@ export function StatsPanel({ lab }) {
           <strong>{regular.avgFirstKeyMs != null ? fmtSec(regular.avgFirstKeyMs) : '—'}</strong>
           <small>首遍开声起算 · 平均作答 {regular.avgAnswerMs != null ? fmtSec(regular.avgAnswerMs) : '—'}</small>
         </div>
+        <div className="stat-card">
+          <span>今日从「会拼」到「听到就能写」</span>
+          <strong>{mastery.todayConversions} 词</strong>
+          <small>今日独立首答通过 {mastery.todayPasses} 题 · 作答用时约 {mastery.todayMinutes} 分钟</small>
+        </div>
+        <div className="stat-card">
+          <span>7 天后独立复测正确率</span>
+          <strong>{mastery.delayedRate != null ? pct(mastery.delayedRate) : '样本不足'}</strong>
+          <small>{mastery.delayedTests ? `${mastery.delayedPasses} / ${mastery.delayedTests} 词（失败后隔 ≥7 天再测）` : '还没有失败 7 天后的复测记录'}</small>
+        </div>
       </div>
 
       <div className="stats-card">
@@ -517,6 +532,12 @@ export function StatsPanel({ lab }) {
             </tbody>
           </table>
         </div>
+        {accentShift && (
+          <p className="stats-shift">
+            换口音后限时首答变化：常规 {pct(accentShift.regularRate)}（{accentShift.regularN} 题）→ 换声复测 {pct(accentShift.voiceRate)}（{accentShift.voiceN} 题），
+            {accentShift.delta > 0 ? `下降 ${accentShift.delta} 个百分点` : accentShift.delta < 0 ? `提升 ${Math.abs(accentShift.delta)} 个百分点` : '持平'}。
+          </p>
+        )}
         <p className="dlab-fineprint">练习、测试、越刷越少、直接重听写、混合乱序（目标词 / 混入词分开）与换声复测分别统计；跟写、回练、试听不进入上表。换声复测单独记录，不冲抵独立首答。</p>
       </div>
 
@@ -525,9 +546,9 @@ export function StatsPanel({ lab }) {
           <h3>按口音 · 按每词播放遍数</h3>
           <div className="stats-table-wrap">
             <table className="stats-table compact">
-              <thead><tr><th>口音</th><th>已答</th><th>有效</th><th>限时首答</th><th>普通首答</th></tr></thead>
+              <thead><tr><th>口音</th><th>已答</th><th>有效</th><th>限时首答</th><th>普通首答</th><th>平均作答</th></tr></thead>
               <tbody>
-                {agg.byAccent.length === 0 && <tr><td colSpan={5}>还没有记录</td></tr>}
+                {agg.byAccent.length === 0 && <tr><td colSpan={6}>还没有记录</td></tr>}
                 {agg.byAccent.map(row => (
                   <tr key={row.accent}>
                     <th scope="row">{ACCENTS.find(acc => acc.lang === row.accent)?.label || row.accent}</th>
@@ -535,6 +556,7 @@ export function StatsPanel({ lab }) {
                     <td>{row.valid}</td>
                     <td className="num">{row.valid ? pct(row.timedCorrect / row.valid) : '—'}</td>
                     <td className="num">{pct(row.firstCorrect / row.resolved)}</td>
+                    <td className="num">{row.avgAnswerMs != null ? fmtSec(row.avgAnswerMs) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -636,7 +658,7 @@ export function SettingsPanel({ lab }) {
       <div className="settings-head">
         <p className="ctx-eyebrow">SETTINGS</p>
         <h2>本地设置 · 只保存在这台设备</h2>
-        <p className="dlab-lead">声音默认只用系统 / 浏览器本地合成；默认关闭云端生成，不上传学习历史或错词。API 密钥与本原型无关——这里没有任何密钥输入框。</p>
+        <p className="dlab-lead">声音优先播放本机离线神经语音包（美音 Jenny / 英音 Sonia / 澳音 Natasha），缺失时回退系统本地合成并在顶部标出来源；默认关闭云端生成，不上传学习历史或错词。API 密钥与本原型无关——这里没有任何密钥输入框。</p>
       </div>
 
       <div className="settings-grid">
@@ -650,9 +672,17 @@ export function SettingsPanel({ lab }) {
               </li>
             ))}
           </ul>
+          <p className="dlab-fineprint" aria-live="polite">
+            {lab.offline?.checked
+              ? (lab.offline.ready
+                ? `离线神经语音包：已就绪（${lab.offline.words} 条词/句 · ${lab.offline.clips} 条音频）`
+                : `离线神经语音包：不可用（${lab.offline.reason || '未就绪'}），播放会回退系统语音`)
+              : '正在检查离线神经语音包…'}
+            {lab.audioSource ? ` · 当前播放来源：${lab.audioSource}` : ''}
+          </p>
           <p className="dlab-fineprint">
             澳音并非所有系统都自带；缺失时会明确标出，不会用其他口音冒充。换人 / 换口音复测只在有可用声线时开放。
-            「同声重读」不等于换人；系统合成音也不是真题原音。
+            「同声重读」不等于换人；合成音也不是真题原音。
           </p>
           <label className="settings-field">
             <span>默认口音</span>
@@ -670,7 +700,7 @@ export function SettingsPanel({ lab }) {
           </label>
           <label className="settings-check">
             <input type="checkbox" checked={settings.shortcuts} onChange={event => lab.updateSettings({ shortcuts: event.target.checked })} />
-            <span>启用快捷键：Enter 检查 · 单按 Shift 重听 · Tab 跳过 · Alt+R 重听（Shift+Tab 始终是常规导航）</span>
+            <span>启用快捷键：Enter 检查/继续 · 单按 Shift 重听 · Tab 跳过 · ↓ 超时后看答案 · Alt+R 重听（Shift+Tab 始终是常规导航）</span>
           </label>
         </div>
 

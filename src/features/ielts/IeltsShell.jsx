@@ -2,8 +2,12 @@ import './studio.css'
 import { useState, useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useIelts } from './context/IeltsContext.jsx'
+import { useExamSession } from './exam/useExamSession.js'
 
 const NAV_ITEMS = [
+  { href: '/ielts/exam', label: '完整模考', icon: 'M9 2h6M12 8v4l3 2M12 4a8 8 0 1 0 .01 0' },
+  { href: '/ielts/cambridge', label: '模考中心', icon: 'M4 5h16v14H4zM8 9h8M8 13h5M16 13h.01' },
+  { href: '/ielts/curated', label: '九分与组卷', icon: 'M4 6h16M4 12h16M4 18h10M18 16l2 2 3-3' },
   { href: '/ielts/companion', label: '伴随模式', icon: 'M12 7v5l3 2M9 2h6M12 4a9 9 0 1 0 .01 0' },
   ...(window.webkit?.messageHandlers?.bank?[{href:'/ielts/jiufen',label:'九分记录',icon: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2'}]:[]),
   { href: '/ielts/analysis', label: '学习分析', icon: 'M4 20V10h4v10zM10 20V4h4v16zM16 20V8h4v12z' },
@@ -19,19 +23,19 @@ const NAV_ITEMS = [
   { href: '/ielts/review', label: '今日复习', icon: 'M3 5h18v16H3zM7 3v4M17 3v4M3 10h18M8 15l3 3 5-5' },
   { href: '/ielts/writing', label: '写作训练', icon: 'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4' },
   { href: '/ielts/speaking', label: '口语训练', icon: 'M9 6a3 3 0 0 1 6 0v6a3 3 0 1 1-6 0zM5 12a7 7 0 0 0 14 0M12 19v3' },
-  { href: '/ielts/vocab', label: '词块库', icon: 'M4 4h16v16H4zM8 16l4-9 4 9M10 13h4' },
+  { href: '/ielts/vocab', label: '词汇训练', icon: 'M4 4h16v16H4zM8 16l4-9 4 9M10 13h4' },
   { href: '/ielts/settings', label: '设置与数据', icon: 'M3 7h8m4 0h6M3 17h3m4 0h11M11 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0' },
 ]
 
 const groups=[
-  ['练习',['companion','bank','mock','writing','speaking']],
+  ['练习',['cambridge','curated','companion','bank','mock','writing','speaking']],
   ['复盘',['reading','listening','review','jiufen','methods']],
   ['词汇',['dictation','vocab']],
   ['分析',['analysis','sets','mistakes']],
 ]
 const byRoute=new Map(NAV_ITEMS.map(item=>[item.href,item]))
-function RailLink({item,current}){
-  return <Link to={item.href} title={item.label} aria-label={item.label} aria-current={item.href===current?'page':undefined} className="rounded-xl">
+function RailLink({item,current,className}){
+  return <Link to={item.href} title={item.label} aria-label={item.label} aria-current={item.href===current?'page':undefined} className={className?`rounded-xl ${className}`:'rounded-xl'}>
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={item.icon}/></svg>
     <span>{item.label}</span>
   </Link>
@@ -41,9 +45,9 @@ function Navigation({current,pins}){
   const [open,setOpen]=useState(()=>groups.find(([,routes])=>routes.includes(current.split('/').at(-1)))?.[0]||'')
   const expandedRoutes=groups.find(([name])=>name===open)?.[1]||[]
   const shortcuts=pins.filter(path=>!expandedRoutes.includes(path.split('/').at(-1)))
-  const links=items=>items.filter(Boolean).map(item=><RailLink key={item.href} item={item} current={current}/>)
+  const links=items=>items.filter(Boolean).map(item=><RailLink key={item.href} item={item} current={current} className={item.href==='/ielts/exam'?'rail-exam-cta':undefined}/>)
   return <nav className="flex gap-1 overflow-x-auto p-2" aria-label="雅思模块导航">
-    {links([byRoute.get('/ielts')])}
+    {links([byRoute.get('/ielts/exam'),byRoute.get('/ielts')])}
     {groups.map(([label,routes])=>{
       const expanded=open===label
       return <div className="rail-group" key={label} data-open={expanded}>
@@ -127,6 +131,35 @@ export default function IeltsShell({ children }) {
     try{localStorage.setItem('lab-pins',JSON.stringify(next))}catch{ /* session only */ }
   }
   const { hasKey, skipConfirm, resumeConfirm } = useIelts()
+  const { state: examSession } = useExamSession()
+  const [examActive, setExamActive] = useState(() => typeof document !== 'undefined' && document.documentElement.dataset.examActive === 'true')
+  useEffect(() => {
+    const onExamActive = event => setExamActive(Boolean(event?.detail?.active))
+    // FullExamHome dispatches on document; the legacy ExamCenterPage workspace dispatches on window.
+    window.addEventListener('ielts-exam-active', onExamActive)
+    document.addEventListener('ielts-exam-active', onExamActive)
+    return () => {
+      window.removeEventListener('ielts-exam-active', onExamActive)
+      document.removeEventListener('ielts-exam-active', onExamActive)
+    }
+  }, [])
+  // Safety net: if the route leaves an exam page without a closing event, restore the chrome.
+  useEffect(() => {
+    setExamActive(active => active && route !== '/ielts/exam' && route !== '/ielts/cambridge' ? false : active)
+  }, [route])
+  const activeTimerBadge = (examSession.status === 'running' || examSession.status === 'paused') ? (() => {
+    const prefix = examSession.subject === 'listening' ? 'L' : examSession.subject === 'writing' ? 'T' : 'R'
+    const icon = examSession.status === 'paused' ? '⏸' : examSession.subject === 'listening' ? '🎧' : examSession.subject === 'writing' ? '✍️' : '📖'
+    const totalSec = Math.max(0, Math.ceil((examSession.remainingMs || 0) / 1000))
+    const mm = String(Math.floor(totalSec / 60)).padStart(2, '0')
+    const ss = String(totalSec % 60).padStart(2, '0')
+    return {
+      text: `${icon} ${prefix}${examSession.currentSection + 1} ${mm}:${ss}`,
+      // A running single-subject engine session belongs to the ExamWorkspace inside
+      // ExamCenterPage; /ielts/exam only hosts full-exam runners and cannot resume it.
+      href: examSession.environment === 'companion' ? '/ielts/companion' : '/ielts/cambridge',
+    }
+  })() : null
   const [appearance,setAppearance]=useState(()=>{
     try{
       const saved=localStorage.getItem('lab-appearance')
@@ -163,7 +196,7 @@ export default function IeltsShell({ children }) {
   },[])
   return (
     <div className="lab-shell min-h-screen bg-bg text-fg">
-      <div className="lab-toolbar print:hidden">
+      {!examActive && <div className="lab-toolbar print:hidden">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-5">
           <div className="flex items-center gap-3">
             <button type="button" className="rail-toggle" aria-controls="lab-nav" aria-expanded={!sidebar.small}
@@ -182,6 +215,15 @@ export default function IeltsShell({ children }) {
             </button>}
           </div>
           <div className="flex items-center gap-2 text-xs">
+            {activeTimerBadge && !examActive && (
+              <Link
+                to={activeTimerBadge.href}
+                className="rounded-full border border-accent-border bg-accent-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-accent no-underline"
+                title="点击返回当前进行中的考试/伴随计时"
+              >
+                {activeTimerBadge.text}
+              </Link>
+            )}
             {skipConfirm && <button type="button" className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning" onClick={resumeConfirm} title="点一下恢复每次发送前确认">{skipConfirm === 'mock' ? '直接用模拟反馈' : '直接发送中'} · 恢复询问</button>}
             <div className="zoom-bar">
               <button aria-label="缩小" disabled={scale<=80} onClick={()=>adjust(-10)}>−</button>
@@ -198,17 +240,17 @@ export default function IeltsShell({ children }) {
             </select>
           </div>
         </div>
-      </div>
+      </div>}
 
-      <div className="lab-frame mx-auto flex max-w-[1440px] flex-col" data-dragging={sidebar.dragging}>
-        <aside id="lab-nav" className="print:hidden" data-small={sidebar.small} style={{'--nav-width':sidebar.width+'px'}}>
+      <div className="lab-frame mx-auto flex max-w-[1440px] flex-col" data-dragging={sidebar.dragging} data-exam-active={examActive ? 'true' : undefined}>
+        {!examActive && <aside id="lab-nav" className="print:hidden" data-small={sidebar.small} style={{'--nav-width':sidebar.width+'px'}}>
           <div className="rail-content">
             <Navigation key={route} current={route} pins={pins}/>
           </div>
           <div className="rail-grip" role="separator" tabIndex={0} aria-orientation="vertical"
             aria-label="调整侧栏宽度" aria-controls="lab-nav" aria-valuenow={sidebar.width}
             aria-valuemin={rail} aria-valuemax={maximum} title="拖动调宽度，双击收起或展开" {...sidebar.handle}/>
-        </aside>
+        </aside>}
         <main style={{zoom:scale/100,'--page-scale':scale/100}} className="min-w-0 flex-1 px-4 py-5 print:p-0 sm:px-6 sm:py-7 lg:px-8">{children}</main>
       </div>
     </div>

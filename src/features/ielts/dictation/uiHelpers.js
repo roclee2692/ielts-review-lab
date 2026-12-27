@@ -1,5 +1,78 @@
-import { dateStr, diffText } from './core.js'
-import { allCompletedRounds } from './store.js'
+import { consecutiveFailures, dateStr, daysBetween, diagnoseItem, diffText, independentPass, isIndependentFailure } from './core.js'
+import { WORD_BY_ID } from './data.js'
+import { allCompletedRounds, bankEntries } from './store.js'
+
+const BANK_IDS = new Set(Object.keys(WORD_BY_ID))
+
+/** Error-type diagnosis for a settled item, using the curated confusables and failure streak. */
+export function diagnoseWithState(state, round, item) {
+  const entry = WORD_BY_ID[item.wordId] || {}
+  return diagnoseItem(item, {
+    bankWords: BANK_IDS,
+    confusable: entry.confusable || [],
+    consecutive: consecutiveFailures(state.rounds, round, item.wordId),
+  })
+}
+
+/**
+ * Learning-effect metrics:
+ * - today's conversions: words that reached their first independent pass today
+ *   after at least one earlier non-independent attempt (fail / skip / timeout / reveal)
+ * - delayed retests: independent tests taken >= 7 days after a word's last failure
+ */
+export function masteryStats(state, today = dateStr()) {
+  const ordered = allCompletedRounds(state)
+    .map((round, index) => ({ round, index, day: round.today || dateStr(new Date(round.at || Date.now())) }))
+    .sort((a, b) => (a.day === b.day ? a.index - b.index : a.day.localeCompare(b.day)))
+  const words = new Map()
+  let todayMs = 0
+  let todayPasses = 0
+  for (const { round, day } of ordered) {
+    if (round.origin === 'voice') continue
+    for (const item of round.items || []) {
+      if (!item.resolved) continue
+      if (day === today && Number.isFinite(item.answerMs)) todayMs += item.answerMs
+      const pass = independentPass(item)
+      const failure = isIndependentFailure(item)
+      if (day === today && pass) todayPasses += 1
+      const entry = words.get(item.wordId) || {
+        passed: false, setback: false, convertedDay: '', failDates: [], delayedTests: 0, delayedPasses: 0, lastDelayedFail: '',
+      }
+      if (entry.failDates.length && (pass || failure)) {
+        const lastFail = entry.failDates[entry.failDates.length - 1]
+        if (daysBetween(lastFail, day) >= 7 && entry.lastDelayedFail !== lastFail) {
+          entry.lastDelayedFail = lastFail
+          entry.delayedTests += 1
+          if (pass) entry.delayedPasses += 1
+        }
+      }
+      if (pass) {
+        if (!entry.passed && entry.setback) entry.convertedDay = day
+        entry.passed = true
+      } else {
+        entry.setback = true
+        if (failure) entry.failDates.push(day)
+      }
+      words.set(item.wordId, entry)
+    }
+  }
+  let todayConversions = 0
+  let delayedTests = 0
+  let delayedPasses = 0
+  for (const entry of words.values()) {
+    if (entry.convertedDay === today) todayConversions += 1
+    delayedTests += entry.delayedTests
+    delayedPasses += entry.delayedPasses
+  }
+  return {
+    todayConversions,
+    todayPasses,
+    todayMinutes: Math.round(todayMs / 6000) / 10,
+    delayedTests,
+    delayedPasses,
+    delayedRate: delayedTests ? delayedPasses / delayedTests : null,
+  }
+}
 
 export function pad2(n) {
   return String(n).padStart(2, '0')
@@ -186,9 +259,10 @@ export function aggregateStats(state) {
     for (const item of round.items) {
       if (!item.resolved) continue
       const accent = item.accent || round.accent || 'unknown'
-      const bucket = byAccent[accent] || { accent, resolved: 0, valid: 0, timedCorrect: 0, firstCorrect: 0 }
+      const bucket = byAccent[accent] || { accent, resolved: 0, valid: 0, timedCorrect: 0, firstCorrect: 0, answerMsSum: 0, answerMsCount: 0 }
       bucket.resolved += 1
       if (item.firstCorrect) bucket.firstCorrect += 1
+      if (Number.isFinite(item.answerMs)) { bucket.answerMsSum += item.answerMs; bucket.answerMsCount += 1 }
       if (item.audioStarted && !item.audioSuspect && !item.systemInterrupted && round.plannedReplays !== Infinity) {
         bucket.valid += 1
         if (item.firstCorrect && !item.expired && !item.skipped && !item.revealed && !item.edits && !item.extraReplays && item.answerMs <= item.budgetMs) bucket.timedCorrect += 1
@@ -196,7 +270,13 @@ export function aggregateStats(state) {
       byAccent[accent] = bucket
     }
   }
-  return { rows, byAccent: Object.values(byAccent) }
+  return {
+    rows,
+    byAccent: Object.values(byAccent).map(({ answerMsSum, answerMsCount, ...rest }) => ({
+      ...rest,
+      avgAnswerMs: answerMsCount ? Math.round(answerMsSum / answerMsCount) : null,
+    })),
+  }
 }
 
 /** Evidence for the minimal-pair panel: independent wrong answers that equal the other word. */
@@ -217,4 +297,77 @@ export function confusionCounts(state) {
 
 export function isoDate(date = new Date()) {
   return dateStr(date)
+}
+
+/** Levenshtein distance for short headwords (used to suggest similar-looking failed words). */
+export function editDistance(a, b) {
+  const x = String(a || ''), y = String(b || '')
+  if (x === y) return 0
+  if (!x.length) return y.length
+  if (!y.length) return x.length
+  let prev = Array.from({ length: y.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= y.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1))
+    }
+    prev = cur
+  }
+  return prev[y.length]
+}
+
+/**
+ * Auto-discover confusable pairs from the learner's own dictation errors:
+ * 1) the learner actually typed another bank word (heard-other evidence, weight 3 per time);
+ * 2) two words the learner has failed are almost identical in spelling
+ *    (edit distance 1, or 2 for words of 8+ letters), weight 1.
+ * Returns at most `limit` pairs sorted by evidence, ready for PairCard.
+ */
+export function discoverConfusablePairs(state, { limit = 8 } = {}) {
+  const bank = new Map(bankEntries(state).map(entry => [entry.id, entry]))
+  const counts = confusionCounts(state)
+  const found = new Map()
+  const add = (a, b, reason, weight) => {
+    if (!a || !b || a === b || !bank.has(a) || !bank.has(b)) return
+    const [x, y] = a < b ? [a, b] : [b, a]
+    const key = `${x}|${y}`
+    const current = found.get(key) || { id: `${x}-${y}`, a: x, b: y, weight: 0, reasons: new Set() }
+    current.weight += weight
+    current.reasons.add(reason)
+    found.set(key, current)
+  }
+  for (const [wordId, typedMap] of Object.entries(counts)) {
+    for (const [typed, n] of Object.entries(typedMap)) {
+      if (typed !== wordId && bank.has(typed)) add(wordId, typed, 'heard', n * 3)
+    }
+  }
+  const failed = new Set()
+  for (const round of allCompletedRounds(state)) {
+    if (round.origin === 'voice') continue
+    for (const item of round.items) {
+      if (!item.resolved || item.firstCorrect) continue
+      if (item.cause === 'audio' || item.audioSuspect) continue
+      if (bank.has(item.wordId)) failed.add(item.wordId)
+    }
+  }
+  const list = [...failed]
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j]
+      const threshold = Math.max(a.length, b.length) >= 8 ? 2 : 1
+      const distance = editDistance(a, b)
+      if (distance > 0 && distance <= threshold) add(a, b, 'similar', 1)
+    }
+  }
+  return [...found.values()]
+    .map(pair => {
+      const heard = pair.reasons.has('heard')
+      const similar = pair.reasons.has('similar')
+      const note = heard
+        ? '你在听写中确实把它写成了另一个词（来自真实错答）。先对比两个词的开头与结尾音，再放进短语里听。'
+        : '这两个词拼写只差一两个字母，而且你都曾拼错。先分别读出来，再对比中间不同的字母或音节。'
+      return { id: pair.id, a: pair.a, b: pair.b, ipaA: '', ipaB: '', note, evidence: Math.round(pair.weight), heard, similar }
+    })
+    .sort((x, y) => y.evidence - x.evidence || x.a.localeCompare(y.a))
+    .slice(0, limit)
 }

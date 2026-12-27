@@ -59,7 +59,7 @@ describe('today review queue', () => {
   test('new items are due today and grouped by cause; non-favorites and algorithm records are excluded', () => {
     const queue = buildReviewQueue({ records, replacements, vocabulary, now: NOW })
     expect(queue.totalDue).toBe(4)
-    expect(queue.counts).toEqual({ mistake: 2, replacement: 1, vocab: 1 })
+    expect(queue.counts).toEqual({ mistake: 2, replacement: 1, vocab: 1, reading: 0, grammar: 0, writing: 0 })
     expect(queue.mistakeGroups.map(group => group.cause)).toEqual(['定位失败', '数字时间日期'])
     expect(queue.items.some(item => item.sourceId === 'a1')).toBe(false)
   })
@@ -71,6 +71,52 @@ describe('today review queue', () => {
     const second = buildReviewQueue({ records, replacements, vocabulary, schedule, now: NOW })
     expect(second.due.some(item => item.sourceId === 'r1')).toBe(false)
     expect(second.upcoming.find(item => item.sourceId === 'r1').schedule.dueDate).toBe('2026-10-24')
+  })
+
+  test('reading-bank autoQueued words enter review while favorites/known/paused stay out', () => {
+    const reading = {
+      version: 2,
+      favorites: ['sustain'],
+      autoQueued: ['abandon', 'paused-word'],
+      paused: { 'paused-word': 10 },
+      marks: { abandon: { level: 'fuzzy', at: 1 }, sustain: { level: 'known', at: 2 }, analyse: { level: 'new', at: 3 } },
+      items: {
+        abandon: { w: 'abandon', zh: '放弃；遗弃', ipa: 'əˈbændən', atlas: 1 },
+        sustain: { w: 'sustain', zh: '维持' },
+        analyse: { w: 'analyse', zh: '分析' },
+        'paused-word': { w: 'paused-word', zh: '暂停词' },
+      },
+    }
+    const queue = buildReviewQueue({ records: [], replacements: [], vocabulary: { favorites: [], custom: [], reading }, now: NOW })
+    expect(queue.counts.reading).toBe(1)
+    expect(queue.due.map(item => item.sourceId)).toEqual(['abandon'])
+    expect(queue.items.some(item => item.sourceId === 'sustain')).toBe(false)
+    expect(queue.items.some(item => item.sourceId === 'paused-word')).toBe(false)
+    const abandon = queue.due[0]
+    expect(abandon).toMatchObject({ kind: 'reading', title: 'abandon', cause: '阅读词汇', context: '阅读词库' })
+    expect(abandon.answer).toContain('UK /əˈbændən/')
+    const schedule = applyReviewGrade({ version: 1, items: {} }, abandon, 'good', NOW)
+    const next = buildReviewQueue({ records: [], replacements: [], vocabulary: { favorites: [], custom: [], reading }, schedule, now: NOW })
+    expect(next.due.some(item => item.sourceId === 'abandon')).toBe(false)
+    expect(next.upcoming.find(item => item.sourceId === 'abandon').schedule.dueDate).toBe('2026-10-24')
+  })
+
+  test('weak grammar and writing drills enter the same queue with their own kinds', () => {
+    const drills = [
+      { kind: 'grammar', id: 'tense-01', title: '语法 · 时态', prompt: 'By the time…', answer: 'had been collecting' },
+      { kind: 'writing', id: 'translate-01', title: '句子 · 中译英', prompt: '把下面的中文翻译成英文。', answer: 'An increasing number of people…' },
+      { kind: 'unknown', id: 'x' },
+    ]
+    const queue = buildReviewQueue({ records: [], replacements: [], vocabulary: { favorites: [], custom: [] }, drills, now: NOW })
+    expect(queue.counts).toMatchObject({ grammar: 1, writing: 1 })
+    const grammar = queue.due.find(item => item.kind === 'grammar')
+    expect(grammar).toMatchObject({ key: 'grammar:tense-01', sourceId: 'tense-01', cause: '语法', context: '语法与句子' })
+    const writing = queue.due.find(item => item.kind === 'writing')
+    expect(writing).toMatchObject({ key: 'writing:translate-01', cause: '句子写作' })
+    const schedule = applyReviewGrade({ version: 1, items: {} }, grammar, 'good', NOW)
+    const next = buildReviewQueue({ records: [], replacements: [], vocabulary: { favorites: [], custom: [] }, drills, schedule, now: NOW })
+    expect(next.due.some(item => item.key === 'grammar:tense-01')).toBe(false)
+    expect(next.upcoming.find(item => item.key === 'grammar:tense-01').schedule.dueDate).toBe('2026-10-24')
   })
 
   test('dateKey uses local calendar dates', () => {

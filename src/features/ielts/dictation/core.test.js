@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   aiCopyText, applySchedule, classifyRound, dateStr, diffParts, diffText, estimateText, isCorrectAnswer,
-  mixRoundWords, nextAccent, parseWordList, reviewOutcome, toPairTSV, toPlainList, updateQueue, weeklySuggestion,
-  wordBudgetMs,
+  diagnoseItem, mixRoundWords, nextAccent, parseWordList, pickAccent, previousAccent, reviewOutcome, toPairTSV, toPlainList,
+  trickyFragment, updateQueue, weeklySuggestion, wordBudgetMs,
 } from './core.js'
+import { balancedAccentPlan } from './store.js'
 
 function item(overrides = {}) {
   return {
@@ -230,5 +231,84 @@ describe('small utilities', () => {
     expect(estimateText([{ word: 'back' }, { word: 'anniversary' }], {})).toMatch(/约 \d+ 秒/)
     expect(nextAccent('en-US', ['en-US', 'en-AU'])).toBe('en-AU')
     expect(nextAccent('en-US', ['en-US'])).toBeNull()
+  })
+})
+
+describe('trickyFragment (three-stage follow-write)', () => {
+  it('picks the curated part that covers the previous mistake, else the last part', () => {
+    expect(trickyFragment('anniversary', ['ANNIVERS', 'ARY'], ['anniversery'])).toEqual({ start: 8, end: 11, text: 'ary' })
+    expect(trickyFragment('band', ['B', 'AND'], ['bond'])).toEqual({ start: 1, end: 4, text: 'and' })
+    expect(trickyFragment('ball', ['B', 'ALL'], [])).toEqual({ start: 1, end: 4, text: 'all' })
+  })
+
+  it('derives a short window from the first difference when no split exists', () => {
+    expect(trickyFragment('receive', null, ['recieve'])).toEqual({ start: 3, end: 6, text: 'eiv' })
+    expect(trickyFragment('office', [], ['offi'])).toEqual({ start: 4, end: 6, text: 'ce' })
+  })
+
+  it('returns null when no trustworthy fragment can be found', () => {
+    expect(trickyFragment('office', null, [])).toBeNull()
+    expect(trickyFragment('office', null, ['office'])).toBeNull()
+    expect(trickyFragment('band', ['B', 'AND'], ['band'])).toEqual({ start: 1, end: 4, text: 'and' })
+    expect(trickyFragment('band', ['WRONG'], ['bond'])).toEqual({ start: 1, end: 4, text: 'and' })
+    expect(trickyFragment('', null, ['x'])).toBeNull()
+  })
+})
+
+describe('balanced accents and retest accent memory', () => {
+  it('plans one of each accent per block of three', () => {
+    const plan = balancedAccentPlan(30, () => 0.42)
+    expect(plan).toHaveLength(30)
+    expect(new Set(plan)).toEqual(new Set(['en-US', 'en-GB', 'en-AU']))
+    for (let i = 0; i < 30; i += 3) expect(new Set(plan.slice(i, i + 3)).size).toBe(3)
+    expect(plan.filter(a => a === 'en-US')).toHaveLength(10)
+    expect(plan.filter(a => a === 'en-GB')).toHaveLength(10)
+    expect(plan.filter(a => a === 'en-AU')).toHaveLength(10)
+  })
+
+  it('finds the last accent a word was played in, skipping the current round', () => {
+    const rounds = [
+      { id: 'r1', items: [{ wordId: 'ball', accent: 'en-GB', firstSoundAt: 1 }] },
+      { id: 'r2', items: [{ wordId: 'ball', accent: 'en-AU', firstSoundAt: 1 }, { wordId: 'back', accent: 'en-US' }] },
+      { id: 'r3', items: [{ wordId: 'ball', accent: 'en-US', firstSoundAt: 1 }] },
+    ]
+    expect(previousAccent(rounds, 'ball')).toBe('en-US')
+    expect(previousAccent(rounds, 'ball', 'r3')).toBe('en-AU')
+    expect(previousAccent(rounds, 'missing')).toBe('')
+  })
+})
+
+describe('diagnoseItem · error type → recommended training', () => {
+  const base = { resolved: true, word: 'anniversary', wordId: 'anniversary', firstCorrect: false, firstAnswer: 'anniversery', skipped: false, expired: false, revealed: false, audioSuspect: false, answerMs: 5000, budgetMs: 10000, cause: null }
+  it('routes spelling, heard-another-word, unrecognized, slow, slip, context and audio', () => {
+    expect(diagnoseItem(base)).toMatchObject({ type: 'spelling', target: 'follow' })
+    expect(diagnoseItem({ ...base, word: 'ankle', wordId: 'ankle', firstAnswer: 'uncle' }, { confusable: ['uncle'] })).toMatchObject({ type: 'heard-other', target: 'pairs', pair: 'uncle' })
+    expect(diagnoseItem({ ...base, firstAnswer: 'hello' }, { bankWords: new Set(['hello']) })).toMatchObject({ type: 'heard-other', target: 'pairs' })
+    expect(diagnoseItem({ ...base, skipped: true, firstAnswer: 'draft' })).toMatchObject({ type: 'unrecognized', target: 'follow' })
+    expect(diagnoseItem({ ...base, firstAnswer: '' })).toMatchObject({ type: 'unrecognized' })
+    expect(diagnoseItem({ ...base, firstCorrect: true, firstAnswer: 'anniversary', answerMs: 9000 })).toMatchObject({ type: 'slow', target: 'budget' })
+    expect(diagnoseItem({ ...base, cause: '手滑' })).toMatchObject({ type: 'slip', target: 'remove' })
+    expect(diagnoseItem({ ...base, cause: '句中漏听' })).toMatchObject({ type: 'context', target: 'sentence' })
+    expect(diagnoseItem({ ...base, audioSuspect: true })).toMatchObject({ type: 'audio', target: 'voice' })
+  })
+  it('returns null for an independent on-time pass and flags 3+ consecutive failures', () => {
+    expect(diagnoseItem({ ...base, firstCorrect: true, firstAnswer: 'anniversary', answerMs: 4000 })).toBeNull()
+    expect(diagnoseItem(base, { consecutive: 3 })).toMatchObject({ type: 'spelling', intensive: true })
+  })
+})
+
+describe('pickAccent · balanced random and retest switching', () => {
+  it('keeps locked replay, fixed mode, and balanced plan order', () => {
+    expect(pickAccent({ locked: 'en-GB', random: true })).toBe('en-GB')
+    expect(pickAccent({ base: 'en-AU', random: false })).toBe('en-AU')
+    const plan = ['en-US', 'en-GB', 'en-AU', 'en-AU', 'en-US', 'en-GB']
+    expect([0, 1, 2, 3, 4, 5].map(index => pickAccent({ index, plan, random: true }))).toEqual(plan)
+  })
+  it('switches to a different accent when the planned one matches the word’s last accent', () => {
+    const plan = ['en-US', 'en-GB', 'en-AU']
+    expect(pickAccent({ index: 0, plan, lastAccent: 'en-US', random: true })).toBe('en-GB')
+    expect(pickAccent({ index: 0, plan: ['en-US'], lastAccent: 'en-US', random: true })).not.toBe('en-US')
+    expect(pickAccent({ index: 1, plan, lastAccent: 'en-GB', random: true })).toBe('en-AU')
+    expect(pickAccent({ index: 1, plan, lastAccent: 'en-US', random: true })).toBe('en-GB')
   })
 })

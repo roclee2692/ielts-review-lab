@@ -1,5 +1,6 @@
+import listeningWords from '../data/listeningWords.json'
 // IELTS Review Lab · 听写训练重设计：演示词库与训练语料。
-// 词库只用于本地演示与练习；所有语音来自浏览器 / 系统本地合成音，
+// 词库只用于本地演示与练习；语音优先使用本机离线神经语音包，缺失时回退系统合成音，
 // 不是真题原音，也不包含任何未授权录音。单词释义与助记均为原创整理。
 
 export const DEFAULT_SETTINGS = {
@@ -14,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   plannedReplays: 1,
   rate: 0.85,
   accent: 'en-US',
+  randomAccent: false,
   shortcuts: true,
   nextStrategy: 'shrink',
   mixedNew: 3,
@@ -73,6 +75,15 @@ export const WORDS = [
   { word: '0400 112 233', meaning: '电话号码（按位听写）', parts: ['0400', '112', '233'], note: '号码按位写；开头 0 不能漏，空格可省略', confusable: [], category: 'number' },
   { word: '0207 946 0018', meaning: '电话号码（按位听写）', parts: ['0207', '946', '0018'], note: '号码按位写；零读 zero 或 oh 都可能', confusable: [], category: 'number' },
 ]
+
+const existing = new Set(WORDS.map(item => item.word.toLowerCase()))
+for (const word of Object.keys(listeningWords)) {
+  const id = word.trim().toLowerCase()
+  if (!existing.has(id) && /^[a-z]+(?:[ '-][a-z]+)*$/.test(id)) {
+    existing.add(id)
+    WORDS.push({ word: word.trim(), meaning: '', parts: [], note: '', confusable: [] })
+  }
+}
 
 export const WORD_BY_ID = Object.fromEntries(WORDS.map(w => [w.word.toLowerCase(), { ...w, id: w.word.toLowerCase() }]))
 

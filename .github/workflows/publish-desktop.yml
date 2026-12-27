@@ -26,7 +26,7 @@ jobs:
           run=$(gh api "repos/$GH_REPO/actions/runs/$BUILD")
           jq -e '.path==".github/workflows/desktop.yml" and .event=="push" and .conclusion=="success"' <<<"$run"
           tag=$(jq -r .head_branch <<<"$run")
-          [[ "$tag" =~ ^v0\.8\.[0-9]+$ ]]
+          [[ "$tag" =~ ^v1\.0\.[0-9]+$ ]]
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$(jq -r .head_sha <<<"$run")"
           echo "TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
@@ -54,6 +54,6 @@ jobs:
           test "$(head -c 2 "$prefix-win-x64.exe")" = MZ
           test "$(head -c 4 "$prefix-linux-x86_64.AppImage" | tail -c 3)" = ELF
           sha256sum "${files[@]}" | tee SHA256SUMS.txt
-          gh release create "$TAG" --verify-tag --draft --title "IELTS Review Lab $TAG · 伴随练习与复盘" --notes "三端社区版，支持阅读、听力、作文计时，按段录入成绩与错因，复盘自动保存，重启按最后保存点暂停。复制给 AI 只写入剪贴板。无个人记录、九分学长联动或配套真题包。社区版独立存储，不自动迁移旧版。macOS 按芯片选 arm64 或 x64，Windows 选 exe，Linux 选 AppImage。未提供开发者证书签名或 Apple 公证，系统可能阻止运行。下载后请核对 SHA256SUMS.txt。" "${files[@]}" SHA256SUMS.txt
+          gh release create "$TAG" --verify-tag --draft --title "IELTS Review Lab $TAG · 雅思连续模考与复盘" --notes "三端桌面版 v1.0：连续模考流程按听力→阅读→写作依次进行，含长短两套原创合成模拟听力原声；支持本地授权的结构化 Cambridge 媒体导入功能，应用本身不包含真题试卷，也不包含任何私有音频或个人数据。复盘自动保存成绩与错因，可复制给 AI 仅写入剪贴板。macOS 按芯片选择 arm64 或 x64，Windows 选择 exe，Linux 选择 AppImage。安装包未签名（无开发者证书与 Apple 公证），系统可能提示阻止运行。下载后请核对 SHA256SUMS.txt 校验和。" "${files[@]}" SHA256SUMS.txt
           test "$(gh release view "$TAG" --json assets --jq '.assets | length')" = 5
           gh release edit "$TAG" --draft=false

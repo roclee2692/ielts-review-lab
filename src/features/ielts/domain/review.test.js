@@ -55,7 +55,12 @@ test('weakness profile is data driven', () => {
     { domain: 'algorithm', errorCause: '待复习' },
   ])
   expect(profile.total).toBe(2)
-  expect(profile.topCause).toBe('同义替换没识别')
+  // 没有本人确认的错因时，个人最集中错因是证据不足，而不是拿 AI 建议凑数。
+  expect(profile.confirmedTotal).toBe(0)
+  expect(profile.topCause).toBe('')
   expect(profile.topType).toBe('gap')
   expect(profile.repeatedSynonyms[0][1]).toBe(2)
+  expect(buildWeaknessProfile([
+    { domain: 'ielts', errorCause: '同义替换没识别', causeSource: 'user', type: 'gap', createdAt: Date.UTC(2026, 0, 1) },
+  ]).topCause).toBe('同义替换没识别')
 })

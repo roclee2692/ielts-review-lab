@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { forwardRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 export function PageHeader({ eyebrow = 'IELTS LAB', title, description, actions }) {
@@ -32,8 +32,8 @@ export function SectionTitle({ title, hint, action }) {
 const BUTTON_VARIANTS = {
   primary: 'btn-primary',
   ghost: 'btn-ghost',
-  subtle: 'border border-border-soft bg-surface text-fg-muted hover:border-border-strong hover:text-fg',
-  danger: 'border border-danger/40 bg-danger/10 text-danger hover:bg-danger/15',
+  subtle: 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface-mid px-3 py-1.5 font-semibold text-fg hover:border-accent-border hover:bg-accent-soft hover:text-accent disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap',
+  danger: 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5 font-semibold text-danger hover:bg-danger/15 disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap',
 }
 
 export function Button({ children, variant = 'primary', className = '', type = 'button', ...props }) {
@@ -63,14 +63,15 @@ export function TextInput({ className = '', ...props }) {
   )
 }
 
-export function TextArea({ className = '', ...props }) {
+export const TextArea = forwardRef(function TextArea({ className = '', ...props }, ref) {
   return (
     <textarea
+      ref={ref}
       className={`w-full resize-y rounded-xl border border-border-soft bg-surface px-3 py-2 text-sm leading-6 text-fg outline-none transition placeholder:text-fg-faint focus:border-accent-border focus:ring-2 focus:ring-accent-soft ${className}`}
       {...props}
     />
   )
-}
+})
 
 export function Select({ className = '', children, ...props }) {
   return (

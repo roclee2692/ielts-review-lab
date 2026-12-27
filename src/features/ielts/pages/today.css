@@ -36,3 +36,14 @@
 .day-recent b{flex:1;min-width:90px}
 @media(max-width:760px){.day-grid{grid-template-columns:minmax(0,1fr)}.day-banner,.day-panel{padding:16px}.day-heading{flex-wrap:wrap}.day-view{gap:12px}}
 @media(prefers-reduced-motion:reduce){.day-view a{transition:none}.day-start:hover{transform:none}}
+/* 完整模考 primary CTA: compact but the strongest action on the page.
+   .day-view .day-exam-cta must outrank the generic `.day-view a{color:inherit}`
+   reset, which otherwise paints dark ink on the teal fill (2.07:1 in light). */
+.day-view .day-exam-cta{display:flex;align-items:center;gap:14px;padding:13px 20px;border-radius:14px;background:var(--cta);color:var(--cta-ink);box-shadow:0 6px 20px var(--shade);min-width:0;max-width:100%}
+.day-view .day-exam-cta:hover{transform:translateY(-2px);box-shadow:0 8px 26px var(--shade)}
+.day-view .day-exam-cta:focus-visible{color:var(--cta-ink);outline:2px solid var(--cta-ink);outline-offset:3px}
+.day-view .day-exam-cta strong{font-size:16px;font-weight:700;letter-spacing:-.01em}
+.day-view .day-exam-cta small{color:color-mix(in srgb,var(--cta-ink) 90%,transparent);font-size:12.5px;min-width:0;overflow-wrap:anywhere}
+.day-view .day-exam-cta>span:last-child{margin-left:auto;font-weight:650}
+@media(max-width:760px){.day-view .day-exam-cta{padding:12px 16px;flex-wrap:wrap;gap:8px;row-gap:2px}}
+@media(prefers-reduced-motion:reduce){.day-view .day-exam-cta:hover{transform:none}}

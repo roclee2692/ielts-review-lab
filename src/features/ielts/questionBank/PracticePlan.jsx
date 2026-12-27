@@ -2,7 +2,8 @@ import {sessionKey,pulseKey,resumeSession,report,score,searchTerm,wholeScore,pra
 import './bank.css'
 import BulkReview from '../components/BulkReview.jsx'
 import { Link } from 'react-router-dom'
-import {useState,useEffect} from 'react'
+import {useState,useEffect,useRef} from 'react'
+import { getExamSessionEngine } from '../exam/ExamSessionEngine.js'
 const topics=['心象与认知','海洋传说','学生问题','嗅觉与疾病','火山测绘','美国社会','细菌与基因编辑','语言教育','法国社会','海岛度假村']
 const months='january february march april may june july august september'.split(' ')
 const sets=[...topics.map((t,i)=>[t,'https://ielts-up.com/reading/academic-reading-sample-'+(i+1)+'.1.html','https://ielts-up.com/listening/ielts-listening-sample-'+(i+5)+'.1.html']),...months.map((m,i)=>['2025 年 '+(i+1)+' 月 · Test 1','https://ieltsonlinetests.com/collection/ielts-mock-test-2025-'+m])]
@@ -139,14 +140,129 @@ export default function PracticePlan(){
     return ()=>{clearInterval(timer);window.removeEventListener('pagehide',checkpoint);checkpoint()}
   },[since])
   const [pinned,pin]=useState(false)
+  const [floatingTimer,setFloatingTimer]=useState(()=>getExamSessionEngine().getState().floatingTimerEnabled)
   useEffect(()=>()=>{if(pinned)window.webkit.messageHandlers.bank.postMessage({op:'pin',on:false})},[pinned])
+  const runRef=useRef(run)
+  const sessionsRef=useRef(sessions)
+  const modeRef=useRef(mode)
+  const lastEngineRevRef=useRef(-1)
+  const didReconcileKeyRef=useRef('')
+  runRef.current=run
+  sessionsRef.current=sessions
+  modeRef.current=mode
+
+  // Sync companion state with the unified ExamSessionEngine (single authoritative timer; NEVER clears on unmount!).
+  // If returning to /ielts/companion while the engine already owns this companion session, pull from engine
+  // instead of dispatching START, so menu-bar switches, pauses, and difficultyMarks are NEVER clobbered.
   useEffect(()=>{
-    if(!native)return
-    const budget=Math.max(0,mins*60-spent)
-    native.postMessage({op:'timer',here:true,mode,index,count:config.size,finished:!!finished,
-      seconds:Math.ceil(budget),deadline:since?since+budget*1000:null})
-  },[native,mode,index,config.size,finished,spent,mins,since])
-  useEffect(()=>()=>{native?.postMessage({op:'timer',here:false})},[native])
+    const engine=getExamSessionEngine()
+    const cur=engine.getState()
+    const expectedId=run.attemptId||`companion-${mode}`
+    const durationMs=mins*60*1000
+    const sectionLabels=Array.from({length:config.size},(_,i)=>`${config.prefix}${i+1}`)
+    const sectionElapsedMs=run.times.map(t=>Math.round(Math.max(0,t)*1000))
+    const examTitle=run.names.filter(Boolean).join(' / ')||`伴随模式 · ${config.label}`
+    const reconcileKey=`${mode}:${expectedId}`
+    const engineOwnsSameCompanion=cur.environment==='companion'&&cur.subject===mode&&cur.sessionId===expectedId&&cur.durationMs===durationMs&&['running','paused','finished','expired'].includes(cur.status)
+
+    if(engineOwnsSameCompanion){
+      // First sync after mount or switching back to this subject: pull authoritative engine state INTO UI!
+      if(didReconcileKeyRef.current!==reconcileKey){
+        didReconcileKeyRef.current=reconcileKey
+        lastEngineRevRef.current=cur.revision
+        const wantRunning=cur.status==='running'
+        const wantFinished=cur.status==='finished'||cur.status==='expired'
+        const curRunning=Boolean(run.since)
+        const curFinished=Boolean(run.finished)
+        const engineTimes=cur.sectionElapsedMs.map(ms=>ms/1000)
+        const timeDiff=engineTimes.some((t,i)=>Math.abs(t-(run.times[i]||0))>0.5)
+        if(cur.currentSection!==index||wantRunning!==curRunning||wantFinished!==curFinished||timeDiff){
+          const updated={
+            ...run,
+            attemptId:expectedId,
+            index:cur.currentSection,
+            times:engineTimes,
+            since:wantRunning?Date.now():0,
+            finished:wantFinished,
+            finishedAt:wantFinished?(run.finishedAt||Date.now()):0,
+            recovered:false,
+          }
+          store({...sessionsRef.current,[mode]:updated})
+          tick(Date.now())
+        }
+        return
+      }
+      // Local UI initiated a change while engine already owns this session: dispatch incremental commands so
+      // difficultyMarks, pauseCount, and totalPausedMs stay intact!
+      let nextState=cur
+      if(nextState.currentSection!==index){
+        nextState=engine.dispatch({type:'SELECT_SECTION',payload:{section:index}})
+      }
+      if(finished&&nextState.status!=='finished'&&nextState.status!=='expired'){
+        nextState=engine.dispatch({type:'FINISH'})
+      }else if(!finished){
+        if(since&&nextState.status==='paused'){
+          nextState=engine.dispatch({type:'RESUME'})
+        }else if(!since&&nextState.status==='running'){
+          nextState=engine.dispatch({type:'PAUSE'})
+        }
+      }
+      lastEngineRevRef.current=nextState.revision
+      return
+    }
+
+    didReconcileKeyRef.current=reconcileKey
+    const next=engine.dispatch({
+      type:'START',
+      payload:{
+        sessionId:expectedId,
+        subject:mode,
+        examId:`companion-${mode}`,
+        examTitle,
+        environment:'companion',
+        mode:'practice',
+        durationMs,
+        currentSection:index,
+        sectionLabels,
+        sectionElapsedMs,
+        startPaused:!since&&!finished,
+        finished:!!finished,
+      },
+    })
+    lastEngineRevRef.current=next.revision
+  },[mode,index,config.size,config.prefix,config.label,finished,mins,since,run.attemptId,run.names,run.times]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Subscribe to external macOS menu bar commands sent to ExamSessionEngine (PAUSE/RESUME/SELECT_SECTION/FINISH).
+  useEffect(()=>{
+    const engine=getExamSessionEngine()
+    return engine.subscribe(next=>{
+      setFloatingTimer(next.floatingTimerEnabled)
+      if(next.environment!=='companion'||next.subject!==modeRef.current)return
+      if(next.revision<=lastEngineRevRef.current)return
+      const curRun=runRef.current
+      const expectedId=curRun.attemptId||`companion-${modeRef.current}`
+      if(next.sessionId!==expectedId)return
+      lastEngineRevRef.current=next.revision
+      const wantRunning=next.status==='running'
+      const wantFinished=next.status==='finished'||next.status==='expired'
+      const curRunning=Boolean(curRun.since)
+      const curFinished=Boolean(curRun.finished)
+      if(next.currentSection===curRun.index&&wantRunning===curRunning&&wantFinished===curFinished)return
+      const times=next.sectionElapsedMs.map(ms=>ms/1000)
+      const updated={
+        ...curRun,
+        attemptId:expectedId,
+        index:next.currentSection,
+        times,
+        since:wantRunning?Date.now():0,
+        finished:wantFinished,
+        finishedAt:wantFinished?(curRun.finishedAt||Date.now()):0,
+        recovered:false,
+      }
+      store({...sessionsRef.current,[modeRef.current]:updated})
+      tick(Date.now())
+    })
+  },[]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const elapsed=run.since?Math.max(0,(now-run.since)/1000):0
   const remaining=Math.max(0,run.mins*60-run.times.reduce((a,b)=>a+b,0)-elapsed)
@@ -171,7 +287,7 @@ export default function PracticePlan(){
   return <div className={pinned?'qb companion pinned':'qb companion'}>
     {!pinned&&<><header><div><h1>伴随模式</h1></div>{native&&<Link to="/ielts/bank">本地题库 · 按篇组卷 →</Link>}</header>
     {tabs}
-    {native&&<p>屏幕顶部菜单栏显示倒计时，点击计时器可暂停或切篇。全屏时移到屏幕上沿可显示隐藏的菜单栏。</p>}
+    {native&&<p>屏幕顶部菜单栏已接入统一考试计时引擎：离开伴随页、最小化或隐藏主窗口后仍可暂停、继续与切段；不会控制外部应用音频或切题。全屏应用隐藏菜单栏时可前往「系统设置 → 控制中心 → 自动隐藏和显示菜单栏」，或开启下方紧凑悬浮倒计时。</p>}
     {native&&<Link to="/ielts/jiufen">查看九分记录与错题 →</Link>}
     <p>切换科目会暂停当前计时，保留各科进度。{mode==='writing'?'小作文和大作文共用总时间，可在这里写草稿或在九分学长作答。草稿仅保存在本机，新建练习时自动存档。':mode==='listening'?'在九分学长播放录音，点击 P1–P4 分段计时。计时器不会控制音频。':'点击 P1–P3 分篇计时。'}</p>
     <div className="qb-tools">{native&&<button onClick={async()=>{if(await native.postMessage({op:'companionApp'})!=='ok')alert('请在应用程序中手动打开九分学长')}}>打开九分学长 ↗</button>}</div></>}
@@ -182,6 +298,7 @@ export default function PracticePlan(){
     <div className="qb-card">
     <div className="qb-tools companion-timer"><b>{run.finished?"已结束":config.label+" · "+config.prefix+(run.index+1)} · {remaining?stamp(Math.ceil(remaining)):'时间到'}</b>
       {native&&<button onClick={async()=>{await window.webkit.messageHandlers.bank.postMessage({op:'pin',on:!pinned});pin(!pinned)}}>{pinned?'还原窗口':'置顶小窗 · 跟随全屏'}</button>}
+      {native&&<button onClick={()=>{getExamSessionEngine().dispatch({type:'SET_FLOATING_TIMER',payload:{enabled:!floatingTimer}})}}>{floatingTimer?'关闭悬浮倒计时':'紧凑悬浮倒计时'}</button>}
       <button data-timer="-1" disabled={!remaining||!!run.finished} className="qb-primary" onClick={()=>change(run.index,!run.since)}>{run.since?'暂停':'开始计时'}</button>
       <button disabled={!!run.finished} onClick={()=>{change(run.index,false,true)}}>结束练习</button>
       <button onClick={restart}>重计</button></div>

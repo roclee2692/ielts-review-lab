@@ -118,22 +118,39 @@
 
 /* Daylight and dusk share the same surface hierarchy. */
 [data-theme] .lab-shell{
- --bg:#0c202e;--bg-elev:#142e3c;--paper:#163241;--ink:#e6f5f6;--sub:#a4c1ce;--line:#aacede27;
+ --bg:#0c202e;--bg-elev:#142e3c;--paper:#163241;--ink:#e6f5f6;--sub:#b3ceda;--line:#aacede30;
  --soft:#224352;--tint:#1c525a;--brand:#75e3ce;--positive:#66dfbe;--miss:#ffa28c;
  --sky:#244968;--sea:#145454;--sun:#674858;--bar:#102b39db;
  --cta:#72e0c3;--cta-ink:#0a3438;--shade:#030e1750;
- --color-accent:var(--brand);--color-accent-soft:var(--tint);--color-bg-elev:var(--bg-elev);--color-fg:var(--ink);--color-fg-muted:var(--sub);
+ --color-accent:var(--brand);--color-accent-soft:var(--tint);--color-accent-border:color-mix(in srgb,var(--brand) 48%,transparent);
+ --color-bg-elev:var(--bg-elev);--color-fg:var(--ink);--color-fg-muted:var(--sub);--color-fg-faint:var(--sub);
+ --text-primary:var(--ink);--text-secondary:var(--sub);--text-tertiary:var(--sub);
+ --border:var(--line);--border-strong:color-mix(in srgb,var(--ink) 28%,transparent);
+ --surface:color-mix(in srgb,var(--paper) 82%,transparent);--surface-2:var(--soft);--surface-3:color-mix(in srgb,var(--soft) 80%,var(--tint));
  background:radial-gradient(ellipse 68% 80% at 0% 30%,var(--sea),transparent 86%),
  radial-gradient(ellipse 56% 68% at 100% 0%,var(--sun),transparent 90%),
  radial-gradient(ellipse 85% 90% at 82% 95%,var(--sky),transparent 90%),var(--bg);
  background-attachment:fixed;
 }
 [data-theme=light] .lab-shell{
- --bg:#faf1e1;--bg-elev:#fafaf4;--paper:#fbfcf6;--ink:#17343d;--sub:#526d71;--line:#245a621c;
+ --bg:#faf1e1;--bg-elev:#fafaf4;--paper:#fbfcf6;--ink:#17343d;--sub:#496469;--line:#245a6224;
  --soft:#e8f1ed;--tint:#cceae1;--brand:#08685f;--positive:#087966;--miss:#b6442f;
  --sky:#b5d9ec;--sea:#aadfce;--sun:#ffc99d;--bar:#fffbefad;
  --cta:#116b63;--cta-ink:#f7fffa;--shade:#26484210;
+ --accent:var(--brand);--accent-soft:var(--tint);--accent-border:color-mix(in srgb,var(--brand) 40%,transparent);
+ --color-accent:var(--brand);--color-accent-soft:var(--tint);--color-accent-border:color-mix(in srgb,var(--brand) 40%,transparent);
+ --color-bg-elev:var(--bg-elev);--color-fg:var(--ink);--color-fg-muted:var(--sub);--color-fg-faint:var(--sub);
+ --text-primary:var(--ink);--text-secondary:var(--sub);--text-tertiary:var(--sub);
+ --border:var(--line);--border-strong:color-mix(in srgb,var(--ink) 26%,transparent);
+ --surface:rgba(255,255,255,0.72);--surface-2:var(--soft);--surface-3:var(--tint);
 }
+[data-theme] .lab-shell .btn-primary{
+ background:var(--cta);color:var(--cta-ink);border-color:transparent;box-shadow:0 4px 12px var(--shade);
+}
+[data-theme] .lab-shell .btn-ghost{
+ border-color:var(--border-strong);color:var(--ink);background:var(--surface);
+}
+[data-theme] .lab-shell .btn-ghost:hover{background:var(--soft);color:var(--brand)}
 .lab-shell>.lab-toolbar{background:var(--bar);backdrop-filter:blur(24px) saturate(125%)}
 .lab-shell>.lab-toolbar a>span:first-child{background:linear-gradient(145deg,#24998a,#125867)}
 .lab-shell .appearance{height:28px;background:transparent;padding:0 6px;border-radius:8px;border:1px solid var(--line);font-weight:550}
@@ -210,8 +227,21 @@
   .rail-grip:after{content:'';position:absolute;top:min(42vh,45%);left:4px;width:4px;height:40px;border-radius:6px;background:var(--sub);opacity:.4;transition:opacity .15s,transform .15s}
   .rail-grip:is(:hover,:focus-visible):after,.lab-frame[data-dragging=true] .rail-grip:after{opacity:1;background:var(--brand);transform:scaleY(1.4)}
   .lab-frame[data-dragging=true] #lab-nav{transition:none}
+  @media (prefers-reduced-motion: reduce){#lab-nav,.rail-grip:after,#lab-nav .rail-group>button span{transition:none}}
   .lab-frame[data-dragging=true]{user-select:none;-webkit-user-select:none;cursor:col-resize}
+  #lab-nav[data-small=true] nav a.rail-exam-cta{flex-direction:column;gap:2px;padding:8px 0 7px;min-height:44px}
+  #lab-nav[data-small=true] nav a.rail-exam-cta span{display:block;font-size:10px;line-height:1.2;padding:0}
 }
+/* The full-exam entry leads the rail (before the collapsed groups) and keeps
+   its exact label visible and tooltip-reachable even at icon width.
+   Idle keeps a prominent accent outline; only the active route gets the
+   filled selected treatment the other rail links use. */
+.lab-shell .rail-content nav[aria-label="雅思模块导航"] a.rail-exam-cta{color:var(--brand);font-weight:650;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand) 40%,transparent)}
+.lab-shell .rail-content nav[aria-label="雅思模块导航"] a.rail-exam-cta:not([aria-current]):hover{background:var(--soft)}
+.lab-shell .rail-content nav[aria-label="雅思模块导航"] a.rail-exam-cta[aria-current]{color:var(--brand);background:var(--tint);font-weight:650}
+/* During an active full exam the page owns the whole viewport: toolbar and
+   rail are hidden by the shell, and the exam content fills and scrolls alone. */
+.lab-frame[data-exam-active=true]>main{height:100dvh;height:calc(100dvh / var(--page-scale,1));padding:0;overflow-y:auto}
 .bulk-review{padding:22px;border-radius:20px;background:var(--paper);border:1px solid var(--line);display:grid;gap:13px;grid-template-columns:minmax(0,1fr)}
 .bulk-review header,.bulk-actions{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
 .bulk-review h2{font-size:20px;font-weight:650}

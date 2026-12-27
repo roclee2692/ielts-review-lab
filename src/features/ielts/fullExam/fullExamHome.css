@@ -1,0 +1,329 @@
+/* FullExamHome · /ielts/exam 整卷模考首页
+   仅使用 src/index.css 的主题变量，浅色 / 深色随 data-theme 自动切换。 */
+
+.fex-home {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 8px 0 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: var(--text-primary);
+}
+
+/* ── 页头 ─────────────────────────────────────── */
+.fex-head h1 {
+  margin: 6px 0 8px;
+  font-size: clamp(24px, 3vw, 30px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.fex-eyebrow {
+  margin: 0;
+  font-size: var(--fs-xs, 11px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.fex-lede {
+  margin: 0;
+  max-width: 58ch;
+  font-size: var(--fs-md, 14px);
+  color: var(--text-secondary);
+}
+
+/* ── 合卷声明 ─────────────────────────────────── */
+.fex-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--r-md, 12px) var(--r-md, 12px) 0;
+  background: var(--accent-soft);
+  font-size: var(--fs-sm, 12.5px);
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.fex-note b {
+  color: var(--text-primary);
+}
+
+/* ── 样卷面板 ─────────────────────────────────── */
+.fex-panel {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg, 16px);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.fex-panel--primary {
+  border-color: var(--accent-border);
+  background:
+    linear-gradient(135deg, var(--accent-soft), transparent 55%),
+    var(--surface-2);
+  box-shadow: var(--shadow-md);
+}
+
+.fex-panel--quick {
+  background: var(--surface);
+}
+
+.fex-panel-body {
+  min-width: 0;
+}
+
+.fex-panel h2 {
+  margin: 8px 0 4px;
+  font-size: var(--fs-xl, 20px);
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.fex-panel-sub {
+  margin: 0;
+  font-size: var(--fs-sm, 12.5px);
+  color: var(--text-tertiary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fex-kicker {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: var(--fs-xs, 11px);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.fex-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  letter-spacing: 0.06em;
+}
+
+.fex-kicker-total {
+  font-variant-numeric: tabular-nums;
+}
+
+.fex-tag-current {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+  letter-spacing: 0.04em;
+}
+
+.fex-meta {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 7px;
+  font-size: var(--fs-md, 14px);
+}
+
+.fex-meta li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.fex-meta strong {
+  flex: 0 0 3em;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.fex-meta span {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 面板动作区 ───────────────────────────────── */
+.fex-panel-action {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  min-width: 218px;
+}
+
+.fex-btn-primary,
+.fex-btn-secondary {
+  appearance: none;
+  cursor: pointer;
+  font-family: inherit;
+  border-radius: 999px;
+  text-align: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease, background 0.15s ease;
+}
+
+.fex-btn-primary {
+  padding: 13px 28px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dim) 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.fex-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.fex-btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+  filter: brightness(0.98);
+}
+
+.fex-btn-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+.fex-btn-secondary {
+  padding: 11px 24px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.fex-btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.fex-btn-primary:focus-visible,
+.fex-btn-secondary:focus-visible,
+.fex-legacy-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.fex-btn-hint {
+  margin: 0;
+  font-size: var(--fs-xs, 11px);
+  text-align: center;
+  color: var(--text-tertiary);
+}
+
+/* ── 恢复提示 ─────────────────────────────────── */
+.fex-recover {
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--yellow) 42%, transparent);
+  border-radius: var(--r-md, 12px);
+  background: var(--yellow-soft);
+}
+
+.fex-recover h2 {
+  margin: 0 0 4px;
+  font-size: var(--fs-md, 14px);
+  font-weight: 750;
+  color: var(--text-primary);
+}
+
+.fex-recover p {
+  margin: 0;
+  font-size: var(--fs-sm, 12.5px);
+  line-height: 1.7;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ── 导入区 ───────────────────────────────────── */
+.fex-import {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.fex-section-head h2 {
+  margin: 0 0 2px;
+  font-size: var(--fs-lg, 16px);
+  font-weight: 750;
+}
+
+.fex-section-head p {
+  margin: 0 0 12px;
+  font-size: var(--fs-sm, 12.5px);
+  color: var(--text-secondary);
+}
+
+/* ── 页脚旧版入口 ─────────────────────────────── */
+.fex-foot {
+  padding-top: 2px;
+}
+
+.fex-legacy-link {
+  display: inline-block;
+  font-size: var(--fs-sm, 12.5px);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-bottom: 1px dashed var(--border-strong);
+  padding-bottom: 1px;
+  transition: color 0.15s ease;
+}
+
+.fex-legacy-link:hover {
+  color: var(--accent);
+}
+
+/* ── 全屏考试舞台 ─────────────────────────────── */
+.fex-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--bg);
+  color: var(--text-primary);
+  overflow-y: auto;
+}
+
+/* ── 响应式 ───────────────────────────────────── */
+@media (max-width: 720px) {
+  .fex-panel {
+    flex-direction: column;
+    gap: 16px;
+    padding: 18px;
+  }
+
+  .fex-panel-action {
+    min-width: 0;
+  }
+
+  .fex-btn-primary,
+  .fex-btn-secondary {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fex-btn-primary,
+  .fex-btn-secondary,
+  .fex-legacy-link {
+    transition: none;
+  }
+}

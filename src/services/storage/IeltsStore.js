@@ -3,6 +3,27 @@
 
 import { MISTAKE_KEYS } from './MistakesStore.js'
 import { readJson, writeJson, removeKey } from './JsonStore.js'
+import { ALL_SEMANTIC_CACHE_KEYS } from '../../features/ielts/ai/semanticCache.js'
+import { EXAM_SESSION_STORAGE_KEY } from '../../features/ielts/exam/ExamSessionEngine.js'
+import { EXAM_RECORDS_STORAGE_KEY } from '../../features/ielts/exam/examRecord.js'
+import { CAMBRIDGE_IMPORTS_STORAGE_KEY } from '../../features/ielts/cambridge/localImporter.js'
+import { JIUFEN_INDEX_STORAGE_KEY } from '../../features/ielts/jiufenIndex/jiufenParser.js'
+import { EXAM_SNAPSHOT_KEY, EXAM_HISTORY_KEY } from '../../features/ielts/fullExam/conductor.js'
+import { STORAGE_KEY as DICTATION_LAB_KEY } from '../../features/ielts/dictation/store.js'
+
+const LOCAL_AUXILIARY_CLEAR_KEYS = Object.freeze([
+  EXAM_SESSION_STORAGE_KEY,
+  'irl-cbt-writing-drafts-v1',
+  'irl-cbt-progress-v1',
+  CAMBRIDGE_IMPORTS_STORAGE_KEY,
+  JIUFEN_INDEX_STORAGE_KEY,
+])
+
+const LOCAL_RESTORE_RESET_KEYS = Object.freeze([
+  EXAM_SESSION_STORAGE_KEY,
+  'irl-cbt-writing-drafts-v1',
+  'irl-cbt-progress-v1',
+])
 
 export const IELTS_KEYS = Object.freeze({
   settings: 'irl-ielts-settings',
@@ -28,6 +49,8 @@ export const IELTS_KEYS = Object.freeze({
   mockBank: 'ielts.mock.bank',
   mockUsed: 'ielts.mock.used',
   drafts: 'irl-writing-drafts',
+  drills: 'irl-ielts-sentence-drills',
+  examRecords: EXAM_RECORDS_STORAGE_KEY,
 })
 
 export const DEFAULT_IELTS_SETTINGS = Object.freeze({
@@ -76,7 +99,12 @@ const portable = ['strictness', 'targetBand']
 const object = v => !!v && typeof v === 'object' && !Array.isArray(v)
 const fields = Object.entries(IELTS_KEYS).filter(([name]) => name !== 'settings')
   .map(([name,key]) => [name === 'vocab' ? 'vocabulary' : name, key])
-const lists = new Set(['reviews','speaking','speakingTopics','replacements','materials','modelAudit','mockBank','mockUsed'])
+const lists = new Set(['reviews','speaking','speakingTopics','replacements','materials','modelAudit','mockBank','mockUsed','examRecords'])
+const optionalV2Fields = new Set(['examRecords', 'fullExam', 'dictationLab'])
+// Newer v2 fields are exported additively and restored missing-only: a live local
+// attempt or dictation lab state always wins over anything in the archive file.
+const fullExamHistoryRecord = r =>
+  object(r) && typeof r.attemptId === 'string' && r.attemptId && object(r.results)
 export const checkpointKeys = [IELTS_KEYS.sessions, IELTS_KEYS.pulse, IELTS_KEYS.jiufen]
 const pending = 'irl-restore-pending'
 const noteKey = key => /^notes\..+\.\d+$/.test(key)
@@ -109,6 +137,14 @@ export function exportIeltsData(storage=window.localStorage){
     mistakes:{version:2,records:mistakes(storage).records.filter(r=>r.domain==='ielts')},
     notes:Object.fromEntries(noteKeys(storage).map(key=>[key,storage.getItem(key)]))}
   for(const [name,key] of fields)payload[name]=parsed(storage,key)
+  // Full-exam snapshot/history and native dictation lab state live outside
+  // IELTS_KEYS so clearIeltsData scope is untouched; they only ride along in exports.
+  const fullHistory=parsed(storage,EXAM_HISTORY_KEY)
+  payload.fullExam={
+    snapshot:parsed(storage,EXAM_SNAPSHOT_KEY),
+    history:Array.isArray(fullHistory)?fullHistory.filter(fullExamHistoryRecord):[],
+  }
+  payload.dictationLab=parsed(storage,DICTATION_LAB_KEY)
   const file={...payload,checksum:checksum(payload)}
   validateBackup(file)
   return file
@@ -119,7 +155,7 @@ function validateBackup(file){
   if(file.version===2){
     const {checksum:expected,...payload}=file
     if(checksum(payload)!==expected||!object(file.settings)||!object(file.notes)||!object(file.mistakes))fail()
-    for(const [name] of fields)if(!Object.hasOwn(file,name))fail()
+    for(const [name] of fields)if(!optionalV2Fields.has(name)&&!Object.hasOwn(file,name))fail()
   }
   if(file.settings!==undefined&&!object(file.settings))fail()
   if(file.notes!==undefined&&(!object(file.notes)||Object.entries(file.notes).some(([k,v])=>!noteKey(k)||typeof v!=='string')))fail()
@@ -156,6 +192,12 @@ function validateBackup(file){
     !Array.isArray(entries)||!entries.every(object))))fail()
   if(file.drafts&&Object.values(file.drafts).some(d=>!object(d)||
     (d.text!=null&&typeof d.text!=='string')||(d.customPrompt!=null&&typeof d.customPrompt!=='string')))fail()
+  if(file.fullExam!=null){
+    const fe=file.fullExam
+    if(!object(fe)||!Array.isArray(fe.history)||(fe.snapshot!=null&&!object(fe.snapshot))
+      ||!fe.history.every(fullExamHistoryRecord))fail()
+  }
+  if(file.dictationLab!=null&&!object(file.dictationLab))fail()
 }
 
 // No partial success on storage quota errors. Read back every write and restore
@@ -209,7 +251,30 @@ function replaceLearningData(file,storage,clear){
     restored.push('notes')
   }
   if(!updates.size)fail()
-  if(window.webkit?.messageHandlers?.bank && checkpointKeys.some(key=>updates.has(key))){
+  // Missing records only: archived full-exam history and dictation lab state
+  // never replace live local progress. Fixed keys only — no key injection.
+  if(!clear&&file.fullExam){
+    const {snapshot,history}=file.fullExam
+    if(history.length){
+      const local=parsed(storage,EXAM_HISTORY_KEY)
+      const localHistory=Array.isArray(local)?local:[]
+      const known=new Set(localHistory.map(r=>object(r)&&r.attemptId).filter(Boolean))
+      const merged=[...localHistory,...history.filter(r=>!known.has(r.attemptId))]
+      updates.set(EXAM_HISTORY_KEY,JSON.stringify(merged))
+      restored.push('fullExam')
+    }
+    if(snapshot&&!storage.getItem(EXAM_SNAPSHOT_KEY)){
+      updates.set(EXAM_SNAPSHOT_KEY,JSON.stringify(snapshot))
+      restored.push('fullExam')
+    }
+  }
+  if(!clear&&file.dictationLab&&!storage.getItem(DICTATION_LAB_KEY)){
+    updates.set(DICTATION_LAB_KEY,JSON.stringify(file.dictationLab))
+    restored.push('dictationLab')
+  }
+  for(const cacheKey of ALL_SEMANTIC_CACHE_KEYS)updates.set(cacheKey,null)
+  for(const auxKey of (clear ? LOCAL_AUXILIARY_CLEAR_KEYS : LOCAL_RESTORE_RESET_KEYS))updates.set(auxKey,null)
+  if(typeof window!=='undefined'&&window.webkit?.messageHandlers?.bank && checkpointKeys.some(key=>updates.has(key))){
     updates.set(pending,'1')
   }
   commit(storage,updates)
@@ -220,8 +285,8 @@ export function importIeltsData(file,storage=window.localStorage){
   validateBackup(file)
   return replaceLearningData(file,storage,false)
 }
-export function clearIeltsData(){
-  replaceLearningData({},window.localStorage,true)
+export function clearIeltsData(storage=window.localStorage){
+  replaceLearningData({},storage,true)
 }
 
 // On macOS the mirror can contain a *newer* timestamp. During a deliberate

@@ -1,4 +1,5 @@
 import { ALL_VOCAB } from '../data/vocab.js'
+import { ipaDisplay, normalizeReadingState } from './readingBank.js'
 
 export const REVIEW_INTERVALS_DAYS = Object.freeze([1, 3, 7, 14, 30])
 export const REVIEW_GRADES = Object.freeze(['again', 'hard', 'good', 'easy'])
@@ -34,7 +35,7 @@ export function normalizeReviewSchedule(value) {
   }
 }
 
-/** @param {'mistake'|'replacement'|'vocab'} kind @param {string} sourceId @param {Date|number|string} [now] */
+/** @param {'mistake'|'replacement'|'vocab'|'reading'} kind @param {string} sourceId @param {Date|number|string} [now] */
 export function createScheduleEntry(kind, sourceId, now = new Date()) {
   return {
     key: reviewKey(kind, sourceId),
@@ -100,20 +101,22 @@ export function applyReviewGrade(schedule, item, grade, now = new Date()) {
 }
 
 /**
- * Build due and upcoming items from mistakes, replacements and favorite vocabulary.
- * New sources are due immediately; source text is only carried into the review item,
- * not into the persisted schedule.
+ * Build due and upcoming items from mistakes, replacements, favorite vocabulary
+ * and favorite reading-bank words. New sources are due immediately; source text
+ * is only carried into the review item, not into the persisted schedule.
  */
 export function buildReviewQueue({
   records = [],
   replacements = [],
   vocabulary = { favorites: [], custom: [] },
+  drills = [],
   schedule = emptyReviewSchedule(),
   now = new Date(),
 } = {}) {
   const normalized = normalizeReviewSchedule(schedule)
   const favorites = new Set(Array.isArray(vocabulary?.favorites) ? vocabulary.favorites : [])
   const custom = Array.isArray(vocabulary?.custom) ? vocabulary.custom : []
+  const reading = normalizeReadingState(vocabulary?.reading)
   const vocabById = new Map([...ALL_VOCAB, ...custom.map(item => ({ ...item, custom: true }))].map(item => [item.id, item]))
   const items = []
 
@@ -172,6 +175,72 @@ export function buildReviewQueue({
     })
   }
 
+  // Reading-bank words enter review ONLY from `autoQueued` minus `paused`.
+  // User bookmarks (`favorites`) and mastered (`known`) words stay decoupled.
+  const queuedReadingIds = reading.autoQueued.filter(id => !reading.paused[id])
+  for (const id of queuedReadingIds) {
+    const snap = reading.items[id]
+    if (!snap) continue
+    const key = reviewKey('reading', id)
+    const entry = normalized.items[key] || createScheduleEntry('reading', id, now)
+    const ipa = ipaDisplay(snap)
+    const ipaText = ipa.primary ? ` · ${ipa.primary.label} /${ipa.primary.value}/` : ''
+    items.push({
+      key,
+      kind: 'reading',
+      sourceId: id,
+      title: snap.w,
+      prompt: `“${snap.w}” 的中文意思是什么？`,
+      answer: `${snap.zh || '（未保存释义）'}${ipaText}`,
+      cause: '阅读词汇',
+      context: '阅读词库',
+      schedule: entry,
+      due: isReviewDue(entry, now),
+    })
+  }
+
+  // Grammar / sentence-writing items answered wrong (or saved for retest)
+  // come back through the same 1/3/7/14/30-day schedule.
+  const seenKeys = new Set(items.map(item => item.key))
+  for (const drill of Array.isArray(drills) ? drills : []) {
+    if (!drill || !['grammar', 'writing'].includes(drill.kind) || !drill.id) continue
+    const key = reviewKey(drill.kind, drill.id)
+    const entry = normalized.items[key] || createScheduleEntry(drill.kind, drill.id, now)
+    seenKeys.add(key)
+    items.push({
+      key,
+      kind: drill.kind,
+      sourceId: String(drill.id),
+      title: drill.title || drill.id,
+      prompt: drill.prompt || '',
+      answer: drill.answer || '',
+      cause: drill.kind === 'grammar' ? '语法' : '句子写作',
+      context: '语法与句子',
+      schedule: entry,
+      due: isReviewDue(entry, now),
+    })
+  }
+
+  // Explicitly scheduled delayed retests (e.g. after rewrite or transfer jump).
+  // Kept separate from `weak` until their due date arrives.
+  for (const [key, entry] of Object.entries(normalized.items)) {
+    if (seenKeys.has(key) || !entry?.delayedRetest) continue
+    if (!['grammar', 'writing'].includes(entry.kind) || !entry.sourceId) continue
+    const meta = entry.meta && typeof entry.meta === 'object' ? entry.meta : {}
+    items.push({
+      key,
+      kind: entry.kind,
+      sourceId: String(entry.sourceId),
+      title: meta.title || entry.sourceId,
+      prompt: meta.prompt || '',
+      answer: meta.answer || '',
+      cause: entry.kind === 'grammar' ? '延迟复测 · 语法' : '延迟复测 · 写作',
+      context: '迁移复测',
+      schedule: entry,
+      due: isReviewDue(entry, now),
+    })
+  }
+
   const sortItems = list => list.sort((a, b) => (
     a.schedule.dueDate.localeCompare(b.schedule.dueDate)
     || a.kind.localeCompare(b.kind)
@@ -189,7 +258,50 @@ export function buildReviewQueue({
     mistakeGroups.push({ cause, count: groupItems.length, items: groupItems })
   }
 
-  const counts = { mistake: 0, replacement: 0, vocab: 0 }
+  const counts = { mistake: 0, replacement: 0, vocab: 0, reading: 0, grammar: 0, writing: 0 }
   for (const item of due) counts[item.kind] += 1
   return { items, due, upcoming, mistakeGroups, counts, totalDue: due.length }
+}
+
+/** Promote an existing schedule entry when the learner explicitly marks a word mastered. */
+export function promoteScheduleForMastery(schedule, kind, sourceId, now = new Date()) {
+  const normalized = normalizeReviewSchedule(schedule)
+  const key = reviewKey(kind, sourceId)
+  const current = normalized.items[key]
+  if (!current) return normalized
+  return {
+    ...normalized,
+    items: { ...normalized.items, [key]: gradeScheduleEntry(current, 'good', now) },
+  }
+}
+
+/**
+ * Schedule a real delayed retest (default +3 days) for a grammar or writing drill
+ * item (triggered after rewrite completion or transfer training), without
+ * falsely marking a passed item as currently `weak` or due today.
+ */
+export function scheduleDelayedRetestEntry(schedule, kind, sourceId, meta = {}, days = 3, now = new Date()) {
+  if (!['grammar', 'writing'].includes(kind) || !sourceId) return normalizeReviewSchedule(schedule)
+  const normalized = normalizeReviewSchedule(schedule)
+  const key = reviewKey(kind, sourceId)
+  const current = normalized.items[key] || createScheduleEntry(kind, sourceId, now)
+  const dueDate = addDaysToKey(dateKey(now), Math.max(1, Number(days) || 3))
+  const at = new Date(now).toISOString()
+  return {
+    ...normalized,
+    items: {
+      ...normalized.items,
+      [key]: {
+        ...current,
+        dueDate,
+        delayedRetest: true,
+        scheduledAt: at,
+        meta: {
+          title: String(meta.title || current.meta?.title || sourceId),
+          prompt: String(meta.prompt || current.meta?.prompt || ''),
+          answer: String(meta.answer || current.meta?.answer || ''),
+        },
+      },
+    },
+  }
 }

@@ -1,0 +1,134 @@
+/* FullPaperImport — compact collapsible local full-paper importer (job F2) */
+
+.fpi {
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 13px;
+  color: #0f172a;
+  margin: 8px 0;
+}
+
+.fpi__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.fpi__toggle-title {
+  font-weight: 700;
+}
+
+.fpi__toggle-hint {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.fpi__toggle-arrow {
+  margin-left: auto;
+  color: #475569;
+}
+
+.fpi__body {
+  padding: 8px 12px 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.fpi__slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.fpi__slot {
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fpi__slot--imported {
+  background: #e0f2fe;
+  border: 1px solid #7dd3fc;
+  color: #075985;
+  cursor: pointer;
+}
+
+.fpi__slot--imported:hover {
+  background: #bae6fd;
+}
+
+.fpi__slot--empty {
+  background: #f1f5f9;
+  border: 1px dashed #cbd5e1;
+  color: #94a3b8;
+}
+
+.fpi__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fpi__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fpi__field > span {
+  font-weight: 600;
+}
+
+.fpi__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fpi__btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #94a3b8;
+  background: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.fpi__btn--primary {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #fff;
+}
+
+.fpi__btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.fpi__note {
+  color: #64748b;
+  font-size: 12px;
+  margin: 0;
+}
+
+.fpi__error {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid #fca5a5;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12px;
+  list-style-position: inside;
+}

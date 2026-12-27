@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DEFAULT_IELTS_SETTINGS,
   IELTS_KEYS,
@@ -12,7 +12,15 @@ import { buildRequestPreview, invokeTemplate } from '../ai/client.js'
 import { buildMockOutput } from '../ai/mock.js'
 import { appendModelAudit, updateAuditEvidence, verifyTemplateEvidence } from '../ai/auditLog.js'
 import { Button, Modal, Notice } from '../components/ui.jsx'
-import { applyReviewGrade, emptyReviewSchedule, normalizeReviewSchedule } from '../domain/spacedRepetition.js'
+import {
+  applyReviewGrade, buildReviewQueue, dateKey, emptyReviewSchedule, normalizeReviewSchedule,
+  promoteScheduleForMastery, scheduleDelayedRetestEntry,
+} from '../domain/spacedRepetition.js'
+import { emptyReadingState } from '../domain/readingBank.js'
+import {
+  clearDrillDraftField, emptyDrillState, grammarWeakEntry, normalizeDrillState, saveDrillDraft,
+  weakDrills, writingWeakEntry,
+} from '../domain/sentenceTraining.js'
 
 const IeltsContext = createContext(null)
 
@@ -23,6 +31,19 @@ export function IeltsProvider({ children }) {
   const [replacements, setReplacements] = useState(() => loadIeltsValue(IELTS_KEYS.replacements, []))
   const [knowledgeState, setKnowledgeState] = useState(() => loadIeltsValue(IELTS_KEYS.knowledge, { notes: [], edited: {} }))
   const [reviewSchedule, setReviewSchedule] = useState(() => normalizeReviewSchedule(loadIeltsValue(IELTS_KEYS.reviewSchedule, emptyReviewSchedule())))
+  const [drillState, setDrillState] = useState(() => normalizeDrillState(loadIeltsValue(IELTS_KEYS.drills, emptyDrillState())))
+  const drillStateRef = useRef(drillState)
+  const scheduleRef = useRef(reviewSchedule)
+  drillStateRef.current = drillState
+  scheduleRef.current = reviewSchedule
+  const [todayKey, setTodayKey] = useState(() => dateKey())
+  useEffect(() => {
+    const id = setInterval(() => {
+      const nextKey = dateKey()
+      setTodayKey(prev => (prev === nextKey ? prev : nextKey))
+    }, 60000)
+    return () => clearInterval(id)
+  }, [])
   const [modelRequest, setModelRequest] = useState(null)
   const [modelError, setModelError] = useState('')
   const [modelBusy, setModelBusy] = useState(false)
@@ -70,23 +91,81 @@ export function IeltsProvider({ children }) {
 
   const replaceReviewSchedule = useCallback(schedule => {
     const next = normalizeReviewSchedule(schedule)
+    scheduleRef.current = next
+    saveIeltsValue(IELTS_KEYS.reviewSchedule, next)
+    setReviewSchedule(next)
+    return next
+  }, [])
+
+  // Synchronous ref-backed persistence avoids React 18 batching drops on rapid exit / pagehide.
+  const updateDrillState = useCallback(updater => {
+    const previous = drillStateRef.current
+    const next = normalizeDrillState(typeof updater === 'function' ? updater(previous) : updater)
+    drillStateRef.current = next
+    saveIeltsValue(IELTS_KEYS.drills, next)
+    setDrillState(next)
+    return next
+  }, [])
+
+  const flushDrillDraft = useCallback((key, patch) => {
+    if (!key || !patch) return drillStateRef.current
+    const base = normalizeDrillState(drillStateRef.current)
+    const next = saveDrillDraft(base, key, patch)
+    drillStateRef.current = next
+    saveIeltsValue(IELTS_KEYS.drills, next)
+    setDrillState(next)
+    return next
+  }, [])
+
+  const clearDrillDraftFieldNow = useCallback((key, field) => {
+    if (!key || !field) return drillStateRef.current
+    const base = normalizeDrillState(drillStateRef.current)
+    const next = clearDrillDraftField(base, key, field)
+    drillStateRef.current = next
+    saveIeltsValue(IELTS_KEYS.drills, next)
+    setDrillState(next)
+    return next
+  }, [])
+
+  const scheduleDelayedRetest = useCallback((kind, item, days = 3) => {
+    if (!item?.id || !['grammar', 'writing'].includes(kind)) return scheduleRef.current
+    const entry = kind === 'grammar' ? grammarWeakEntry(item) : writingWeakEntry(item)
+    const next = scheduleDelayedRetestEntry(scheduleRef.current, kind, item.id, {
+      title: entry?.title || item.id,
+      prompt: entry?.prompt || '',
+      answer: entry?.answer || '',
+    }, days)
+    scheduleRef.current = next
     saveIeltsValue(IELTS_KEYS.reviewSchedule, next)
     setReviewSchedule(next)
     return next
   }, [])
 
   const resetLearnerCollections = useCallback(() => {
-    setVocabState({ favorites: [], custom: [] })
+    setVocabState({ favorites: [], custom: [], reading: emptyReadingState() })
     setReplacements([])
     setKnowledgeState({ notes: [], edited: {} })
+    const empty = emptyDrillState()
+    drillStateRef.current = empty
+    setDrillState(empty)
   }, [])
 
   const gradeReviewItem = useCallback((item, grade) => {
-    const next = applyReviewGrade(reviewSchedule, item, grade)
-    saveIeltsValue(IELTS_KEYS.reviewSchedule, next)
-    setReviewSchedule(next)
-    return next
-  }, [reviewSchedule])
+    setReviewSchedule(previous => {
+      const next = applyReviewGrade(previous, item, grade)
+      saveIeltsValue(IELTS_KEYS.reviewSchedule, next)
+      return next
+    })
+  }, [])
+
+  const promoteReviewEntry = useCallback((kind, sourceId) => {
+    setReviewSchedule(previous => {
+      const next = promoteScheduleForMastery(previous, kind, sourceId)
+      if (next === previous) return previous
+      saveIeltsValue(IELTS_KEYS.reviewSchedule, next)
+      return next
+    })
+  }, [])
 
   const runReal = useCallback(async (templateId, variables) => {
     const result = await invokeTemplate(templateId, variables, {
@@ -159,13 +238,28 @@ export function IeltsProvider({ children }) {
     }
   }
 
+  const visibleRecords = useMemo(
+    () => records.filter(r => !r.metadata?.kind || !r.metadata?.bulk || r.metadata.kind === '答案不同' || r.metadata.loss > 0),
+    [records],
+  )
+
+  // Single canonical review queue shared by Dashboard, Mistakes, Today, Review and Vocab.
+  const reviewQueue = useMemo(() => buildReviewQueue({
+    records: visibleRecords,
+    replacements,
+    vocabulary: vocabState,
+    drills: weakDrills(drillState),
+    schedule: reviewSchedule,
+    now: new Date(`${todayKey}T12:00:00`),
+  }), [visibleRecords, replacements, vocabState, drillState, reviewSchedule, todayKey])
+
   const value = useMemo(() => ({
     skipConfirm,
     resumeConfirm: () => { setSkipConfirm(''); setRememberChoice(false) },
     settings,
     updateSettings,
     allRecords: records,
-    records: records.filter(r=>!r.metadata?.kind||!r.metadata?.bulk||r.metadata.kind==='答案不同'||r.metadata.loss>0),
+    records: visibleRecords,
     refreshRecords,
     vocabState,
     updateVocab,
@@ -174,12 +268,19 @@ export function IeltsProvider({ children }) {
     knowledgeState,
     updateKnowledge,
     reviewSchedule,
+    reviewQueue,
     replaceReviewSchedule,
     resetLearnerCollections,
     gradeReviewItem,
+    promoteReviewEntry,
+    scheduleDelayedRetest,
+    drillState,
+    updateDrillState,
+    flushDrillDraft,
+    clearDrillDraftFieldNow,
     requestModel,
     hasKey: !!settings.apiKey,
-  }), [settings, updateSettings, records, refreshRecords, vocabState, updateVocab, replacements, addReplacement, knowledgeState, updateKnowledge, reviewSchedule, replaceReviewSchedule, resetLearnerCollections, gradeReviewItem, requestModel, skipConfirm])
+  }), [settings, updateSettings, records, visibleRecords, refreshRecords, vocabState, updateVocab, replacements, addReplacement, knowledgeState, updateKnowledge, reviewSchedule, reviewQueue, replaceReviewSchedule, resetLearnerCollections, gradeReviewItem, promoteReviewEntry, scheduleDelayedRetest, drillState, updateDrillState, flushDrillDraft, clearDrillDraftFieldNow, requestModel, skipConfirm])
 
   return (
     <IeltsContext.Provider value={value}>
@@ -240,4 +341,9 @@ export function useIelts() {
   const value = useContext(IeltsContext)
   if (!value) throw new Error('useIelts must be used inside IeltsProvider')
   return value
+}
+
+/** Canonical review queue shared across every entry page (never drift counts). */
+export function useReviewQueue() {
+  return useIelts().reviewQueue
 }

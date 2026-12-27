@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ACCENTS, accentLabel, diffText, isCorrectAnswer, tidy } from './core.js'
+import { ACCENTS, accentLabel, diffText, isCorrectAnswer, tidy, trickyFragment } from './core.js'
 import { pastWrongs } from './uiHelpers.js'
 
 const INF = Infinity
@@ -12,7 +12,7 @@ function suffixText(text) {
   return `…${clean.slice(-4)}`
 }
 
-export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, onAdvance, onExit, onCopy }) {
+export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, onAdvance, onExit, onCopy, defaultStages = false }) {
   const settings = lab.settings
   const defaultReps = [1, 3, 5].includes(Number(settings.followReps)) ? Number(settings.followReps) : 3
   const [repsTarget, setRepsTarget] = useState(defaultReps)
@@ -20,6 +20,8 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
   const [attempts, setAttempts] = useState([])
   const [value, setValue] = useState('')
   const [masked, setMasked] = useState(false)
+  const [stagesOn, setStagesOn] = useState(!!defaultStages)
+  const [stage, setStage] = useState(0)
   const [loopOn, setLoopOn] = useState(false)
   const [intervalSec, setIntervalSec] = useState(() => Number(settings.loopInterval) || 2)
   const [customInterval, setCustomInterval] = useState(false)
@@ -32,6 +34,8 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
   const mountedRef = useRef(false)
   const doneRef = useRef(0)
   const repsTargetRef = useRef(defaultReps)
+  const stagesOnRef = useRef(!!defaultStages)
+  const stageRef = useRef(0)
   const inputRef = useRef(null)
   const composingRef = useRef(false)
   const lockRef = useRef(false)
@@ -224,6 +228,21 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
     }
   }
 
+  const toggleStages = () => {
+    const next = !stagesOnRef.current
+    stagesOnRef.current = next
+    setStagesOn(next)
+    stageRef.current = 0
+    setStage(0)
+    doneRef.current = 0
+    setDone(0)
+    lockRef.current = false
+    lastWrongRef.current = ''
+    setValue('')
+    if (inputRef.current) inputRef.current.value = ''
+    if (next && !playingRef.current) playOnce()
+  }
+
   const handleChange = (raw, { evaluating = false } = {}) => {
     if (advancingRef.current) return
     setValue(raw)
@@ -244,6 +263,17 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
       lastWrongRef.current = ''
       setValue('')
       if (inputRef.current) inputRef.current.value = ''
+      if (stagesOnRef.current) {
+        const nextStage = stageRef.current + 1
+        if (nextStage >= 3) {
+          triggerAdvance()
+        } else {
+          stageRef.current = nextStage
+          setStage(nextStage)
+          requestReplay()
+        }
+        return
+      }
       const target = repsTargetRef.current
       if (nextDone >= target) {
         triggerAdvance()
@@ -277,6 +307,15 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
   ]
 
   const wrong = !!value && !isCorrectAnswer(item.word, value, { category: item.category })
+  const fragment = trickyFragment(item.word, item.parts, historyList.map(entry => entry.text))
+  const hideAll = stagesOn ? stage === 2 : masked
+  const showFull = stagesOn ? stage === 0 : !masked
+  const showFragment = stagesOn && stage === 1
+  const stageNames = ['看词跟写', '只看易错片段', '遮词听写']
+  const copyDisabled = hideAll || (stagesOn && stage > 0)
+  const inputPlaceholder = stagesOn
+    ? ['看词跟写：写对自动进入只看易错片段', '只看易错片段：写对自动进入遮词听写', '遮词听写：写对自动继续'][stage]
+    : masked ? '遮词听写：写对自动继续' : '听音拼写，写对自动继续（不用按 Enter）'
   const repsLabel = repsTarget === INF ? '∞' : repsTarget
   const dots = repsTarget === INF
     ? `${'●'.repeat(Math.min(done, 12))}${done > 12 ? '…' : ''} ∞`
@@ -287,14 +326,25 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
   const accentAvailable = lang => (lab.accentCounts?.[lang] || 0) > 0
 
   return (
-    <div className="fw" aria-label={`跟写强化 ${masked ? '已遮住拼写' : item.word}`}>
+    <div className="fw" aria-label={`跟写强化 ${hideAll ? '已遮住拼写' : stagesOn ? `三阶段 ${stage + 1}/3 ${stageNames[stage]}` : item.word}`}>
       <div className="fw-head">
-        <span className="fw-cap">跟写强化 · {masked ? '遮词听写' : '看词跟写'}</span>
-        {!masked && (
+        <span className="fw-cap">跟写强化 · {stagesOn ? `三阶段 ${stage + 1}/3 · ${stageNames[stage]}` : masked ? '遮词听写' : '看词跟写'}</span>
+        {showFull && (
           <strong className="fw-word" aria-label={`目标词 ${item.word}`}>{item.word}</strong>
         )}
-        <span className="fw-meaning-inline">{masked ? '拼写、拆分、释义和历史已隐藏' : item.meaning}</span>
-        <button type="button" className="dlab-btn subtle fw-copy" onClick={copyWord} disabled={masked} title={masked ? '先取消遮住拼写' : '复制正确拼写'}>
+        {showFragment && (
+          <strong className="fw-word fw-fragment" aria-label="易错片段">
+            {fragment ? (
+              <>
+                {'·'.repeat(fragment.start)}
+                <mark>{fragment.text}</mark>
+                {'·'.repeat(Math.max(0, item.word.length - fragment.end))}
+              </>
+            ) : '·'.repeat(item.word.length)}
+          </strong>
+        )}
+        <span className="fw-meaning-inline">{hideAll ? '拼写、拆分、释义和历史已隐藏' : showFragment ? (fragment ? '只显示易错片段，其余遮住' : '没有可靠拆法：只保留差异提示') : item.meaning}</span>
+        <button type="button" className="dlab-btn subtle fw-copy" onClick={copyWord} disabled={copyDisabled} title={copyDisabled ? '先显示拼写' : '复制正确拼写'}>
           复制拼写
         </button>
       </div>
@@ -359,18 +409,30 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
             ))}
           </select>
         </label>
-        <button type="button" className="dlab-btn subtle" aria-pressed={masked} onClick={() => setMasked(m => !m)}>
-          {masked ? '显示提示' : '遮住拼写'}
+        {!stagesOn && (
+          <button type="button" className="dlab-btn subtle" aria-pressed={masked} onClick={() => setMasked(m => !m)}>
+            {masked ? '显示提示' : '遮住拼写'}
+          </button>
+        )}
+        <button type="button" className="dlab-btn subtle" aria-pressed={stagesOn} onClick={toggleStages} title="看词跟写 → 只看易错片段 → 遮词听写，每步都有声音">
+          三阶段听写
         </button>
       </div>
 
-      {!masked && (
+      {showFull && (
         <div className="fw-hint">
           <span className="fw-parts">{partsText}</span>
           {item.note && <span className="fw-note"> · {item.note}</span>}
         </div>
       )}
-      {!masked && historyList.length > 0 && (
+      {showFragment && (
+        <div className="fw-hint">
+          <span className="fw-parts">
+            {fragment ? <>只看易错片段：<mark>{fragment.text}</mark></> : '找不到可靠拆法：只保留差异提示，直接尝试遮词听写。'}
+          </span>
+        </div>
+      )}
+      {showFull && historyList.length > 0 && (
         <div className="fw-history">
           历史错拼：{historyList.map((entryWrong, i) => (
             <span key={i} className="fw-history-item">{entryWrong.text}<small>（第 {entryWrong.roundNo} 轮）</small>{i < historyList.length - 1 ? '；' : ''}</span>
@@ -383,7 +445,7 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
           ref={inputRef}
           className="dlab-input fw-input"
           aria-label="跟写输入"
-          placeholder={masked ? '遮词听写：写对自动继续' : '听音拼写，写对自动继续（不用按 Enter）'}
+          placeholder={inputPlaceholder}
           value={value}
           disabled={advancing}
           onChange={event => handleChange(event.target.value)}
@@ -408,26 +470,41 @@ export default function FollowWritePanel({ lab, round, item, scope, scopeIndex, 
       </div>
       {wrong && (
         <div className="fw-diff" role="status">
-          {masked ? '还不对：再听一遍，或点「显示提示」查看拆分。' : `差异：${diffText(item.word, value)} 对照拆分后再试，已完成的遍数不会清零。`}
+          {hideAll ? '还不对：再听一遍再试，已完成的阶段不会清零。' : `差异：${diffText(item.word, value)} 对照提示后再试，已完成的遍数不会清零。`}
         </div>
       )}
 
       <div className="fw-progress">
         <span className="fw-cap">跟写</span>
-        <div className="fw-reps" role="group" aria-label="每词跟写遍数">
-          {REP_OPTIONS.map(option => (
-            <button
-              key={String(option)}
-              type="button"
-              aria-pressed={repsTarget === option}
-              onClick={() => changeReps(option)}
-            >
-              {option === INF ? '∞' : option}
-            </button>
-          ))}
-        </div>
-        <span className="fw-dots" aria-hidden="true">{dots}</span>
-        <span className="fw-count" aria-live="polite">{done} / {repsLabel}</span>
+        {stagesOn ? (
+          <div className="fw-stages" role="group" aria-label="跟写三阶段">
+            {['看词', '易错片段', '遮词'].map((label, i) => (
+              <span
+                key={label}
+                className="fw-stage"
+                data-state={i < stage ? 'done' : i === stage ? 'now' : 'todo'}
+                aria-current={i === stage ? 'step' : undefined}
+              >
+                {i + 1} {label}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="fw-reps" role="group" aria-label="每词跟写遍数">
+            {REP_OPTIONS.map(option => (
+              <button
+                key={String(option)}
+                type="button"
+                aria-pressed={repsTarget === option}
+                onClick={() => changeReps(option)}
+              >
+                {option === INF ? '∞' : option}
+              </button>
+            ))}
+          </div>
+        )}
+        <span className="fw-dots" aria-hidden="true">{stagesOn ? ['看词', '易错片段', '遮词'].map((_, i) => (i < stage ? '●' : '○')).join(' ') : dots}</span>
+        <span className="fw-count" aria-live="polite">{stagesOn ? `${stage} / 3` : `${done} / ${repsLabel}`}</span>
         <span className="fw-scope">词 {scopeIndex + 1} / {scope.length}</span>
         <button type="button" className="dlab-btn subtle fw-next" onClick={() => finishWord('next')} disabled={advancing}>
           下一词 →

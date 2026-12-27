@@ -8,9 +8,16 @@
  *
  * `recentRate` uses only the last `recent` later sessions, so a falling rate
  * shows up before the lifetime number moves.
+ *
+ * A session may carry `observed: false` when the caller knows nothing reliable
+ * was observed in it (no score, no confirmed cause, no type evidence); such
+ * sessions are excluded from the later denominators entirely. A session may
+ * also carry `unconfirmedTypes`: question types where it saw work but the
+ * cause attribution was never learner-confirmed; those types cannot prove
+ * absence of a recurrence, so such sessions are not clean denominators.
  */
 
-/** @typedef {{ id: string, module: string, createdAt: number, questionTypes?: string[], origin?: string }} RecurrenceSession */
+/** @typedef {{ id: string, module: string, createdAt: number, questionTypes?: string[], origin?: string, observed?: boolean, unconfirmedTypes?: string[] }} RecurrenceSession */
 /** @typedef {{ reviewId: string, module: string, cause: string, type?: string }} RecurrenceMistake */
 /**
  * @typedef {{
@@ -58,11 +65,16 @@ export function causeRecurrence(sessions, mistakes, options = {}) {
   for (const { module, cause, first } of firsts.values()) {
     const relevant = new Set(mistakes.filter(m => m.reviewId === ordered[first].id && m.cause === cause && m.type).map(m=>m.type))
     const later = ordered.slice(first + 1).filter(session => {
+      if (session.observed === false) return false
       if (session.module !== module) return false
       if (causesBySession.get(session.id)?.has(cause)) return true
       if (session.origin === 'ai') return false
-      if (!session.questionTypes) return !relevant.size
-      return session.questionTypes.some(type=>relevant.has(type))
+      if (!relevant.size) return !session.questionTypes
+      // 题型覆盖只是必要条件：该题型上若只有未经本人确认的归因，
+      // 就无法证明“未复发”，不能计入分母。
+      if (!session.questionTypes?.some(type => relevant.has(type))) return false
+      if (session.unconfirmedTypes?.some(type => relevant.has(type))) return false
+      return true
     })
     const hits = later.map(session => causesBySession.get(session.id)?.has(cause) ? 1 : 0)
     const recent = hits.slice(-span)

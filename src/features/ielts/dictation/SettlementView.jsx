@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ACCENTS, accentLabel, aiCopyText, classifyRound, estimateText, independentPass, nextAccent, toPairTSV, toPlainList,
+  ACCENTS, accentLabel, aiCopyText, classifyRound, consecutiveFailures, estimateText, nextAccent, toPairTSV, toPlainList,
 } from './core.js'
 import { WORD_BY_ID } from './data.js'
 import { buildMixedSelection, shrinkPreview } from './store.js'
 import FollowWritePanel from './FollowWritePanel.jsx'
-import { copyText, itemTag, pad2, pastWrongs } from './uiHelpers.js'
+import MnemonicPanel from './MnemonicPanel.jsx'
+import { copyText, diagnoseWithState, itemTag, pad2, pastWrongs } from './uiHelpers.js'
 
 const FILTERS = [
   { id: 'all', label: '全部' },
@@ -18,35 +19,14 @@ function partnerOf(item) {
   return (WORD_BY_ID[item.wordId]?.confusable || []).map(id => WORD_BY_ID[id]?.word).filter(Boolean)[0]
 }
 
-function isIndependentFailure(item) {
-  if (!item || !item.resolved) return false
-  if (item.cause === '手滑' || item.cause === 'audio' || item.audioSuspect) return false
-  return !independentPass(item)
-}
-
-/** Consecutive independent first-answer failures across rounds, ending at this one. */
-function consecutiveFailures(historyRounds, activeRound, wordId) {
-  const current = activeRound.items.find(item => item.wordId === wordId)
-  if (!isIndependentFailure(current)) return 0
-  let count = 1
-  for (const round of [...(historyRounds || [])].reverse()) {
-    if (round.origin === 'voice') continue
-    const item = (round.items || []).find(entry => entry.wordId === wordId)
-    if (!item || !item.resolved) continue
-    if (isIndependentFailure(item)) count += 1
-    else break
-    if (count >= 5) break
-  }
-  return count
-}
-
-export default function SettlementView({ lab }) {
+export default function SettlementView({ lab, onTab }) {
   const round = lab.activeRound
   const settings = lab.settings
   const stats = useMemo(() => classifyRound(round, settings), [round, settings])
   const [filter, setFilter] = useState('all')
   const [selected, setSelected] = useState(() => new Set())
   const [expandedWord, setExpandedWord] = useState(null)
+  const [mnemonicWord, setMnemonicWord] = useState(null)
   const [followScope, setFollowScope] = useState([])
   const [, setFollowDone] = useState({ count: 0 })
   const [followBanner, setFollowBanner] = useState(null)
@@ -310,6 +290,26 @@ export default function SettlementView({ lab }) {
         ? defaultScopeIds
         : [item.wordId]
     openFollowScope(scope, item.wordId)
+  }
+
+  function runDiagnosis(item, diag) {
+    if (!diag) return
+    if (diag.target === 'follow') {
+      if (playerRef.current.active) stopContinuous(true)
+      openFollowScope([item.wordId], item.wordId)
+      return
+    }
+    if (diag.target === 'pairs') { onTab?.('pairs'); return }
+    if (diag.target === 'sentence') { onTab?.('sentence'); return }
+    if (diag.target === 'budget') {
+      const base = Number(settings.base) || 10
+      if (base <= 8) { lab.notify('下轮基准已是 8 秒或更低，保持当前限时。', 'info'); return }
+      const delta = 8 - base
+      lab.updateSettings({ base: 8, min: Math.max(2, Number(settings.min) + delta), max: Number(settings.max) + delta })
+      lab.notify('已把下轮基准压到 8 秒（上下限同步平移），再测一次看是否稳定。', 'info')
+      return
+    }
+    if (diag.target === 'remove') { lab.toggleRemoved(item.wordId); return }
   }
 
   function handlePrimary() {
@@ -667,6 +667,7 @@ export default function SettlementView({ lab }) {
               const canRemove = !item.firstCorrect || item.removedFromNext
               const scopeIndex = followScope.indexOf(item.wordId)
               const isMixedRound = round.origin === 'mixed'
+              const diag = diagnoseWithState(lab.state, round, item)
               return (
                 <li
                   key={item.wordId}
@@ -728,6 +729,11 @@ export default function SettlementView({ lab }) {
                               历史错拼：{historyWrongs.slice(-2).map(h => h.text).join('、')}{historyWrongs.length > 2 ? ` 等 ${historyWrongs.length} 次` : ''}
                             </span>
                           )}
+                          {diag && (
+                            <span className={`settle-diagnosis tone-${diag.type}`} title={diag.reason}>
+                              诊断：{diag.label} → 建议：{diag.action}
+                            </span>
+                          )}
                         </span>
                       </span>
                       <span className="settle-tag dlab-tag" data-tone={tag.tone}>{tag.label}</span>
@@ -758,6 +764,22 @@ export default function SettlementView({ lab }) {
                         </div>
                       )}
                       <div className="settle-row-side2">
+                        {wrong && (
+                          <button
+                            type="button"
+                            className="dlab-icon-btn settle-mnemonic-btn"
+                            aria-expanded={mnemonicWord === item.wordId}
+                            aria-label={`${mnemonicWord === item.wordId ? '收起' : '查看'} ${item.word} 的拼写助记`}
+                            onClick={() => setMnemonicWord(mnemonicWord === item.wordId ? null : item.wordId)}
+                          >
+                            助记
+                          </button>
+                        )}
+                        {diag && ['follow', 'pairs', 'sentence', 'budget'].includes(diag.target) && (
+                          <button type="button" className="dlab-icon-btn settle-diagnose-btn" onClick={() => runDiagnosis(item, diag)} title={diag.reason}>
+                            按建议练
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="dlab-star"
@@ -779,6 +801,10 @@ export default function SettlementView({ lab }) {
                     </div>
                   </div>
 
+                  {mnemonicWord === item.wordId && (
+                    <MnemonicPanel lab={lab} item={item} onClose={() => setMnemonicWord(null)} />
+                  )}
+
                   {isExpanded && (
                     <div className="settle-follow">
                       <FollowWritePanel
@@ -791,6 +817,7 @@ export default function SettlementView({ lab }) {
                         onAdvance={handleFollowAdvance}
                         onExit={exitFollow}
                         onCopy={copyText}
+                        defaultStages={consecutiveFailures(lab.state.rounds, round, item.wordId) >= 3}
                       />
                     </div>
                   )}

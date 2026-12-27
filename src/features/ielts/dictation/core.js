@@ -109,6 +109,132 @@ export function hintFor(word, typed, entry) {
   }
 }
 
+/**
+ * Error-prone fragment for stage 2 of the three-stage follow-write drill.
+ * Uses a curated split (parts) when it reconstructs the word: pick the part
+ * covering the first difference against a past wrong answer, else the last
+ * part. Without parts, show a short window from the first difference; when
+ * neither is trustworthy, return null so the caller keeps only the diff.
+ */
+export function trickyFragment(word, parts, wrongs = []) {
+  const target = tidy(word).toLowerCase()
+  if (!target) return null
+  const firstWrong = (wrongs || []).map(text => String(text || '').trim().toLowerCase()).find(Boolean) || ''
+  const firstDiff = wrong => {
+    let i = 0
+    while (i < target.length && i < wrong.length && target[i] === wrong[i]) i++
+    return i
+  }
+  if (Array.isArray(parts) && parts.length >= 2 && parts.join('').toLowerCase() === target) {
+    let start = 0
+    const ranges = parts.map(part => {
+      const range = [start, start + part.length]
+      start += part.length
+      return range
+    })
+    if (firstWrong) {
+      const at = firstDiff(firstWrong)
+      const hit = ranges.find(([from, to]) => at >= from && at < to)
+      if (hit) return { start: hit[0], end: hit[1], text: target.slice(hit[0], hit[1]) }
+    }
+    const [from, to] = ranges[ranges.length - 1]
+    return { start: from, end: to, text: target.slice(from, to) }
+  }
+  if (!firstWrong) return null
+  const at = firstDiff(firstWrong)
+  if (at >= target.length) return null
+  const end = Math.min(target.length, at + 3)
+  if (end - at < 2) return null
+  return { start: at, end, text: target.slice(at, end) }
+}
+
+/**
+ * Accent for one item: locked (already played) → base (fixed mode) → balanced
+ * random plan, preferring a different accent than the one this word was last
+ * heard in (retest). Never picks a random accent equal to `lastAccent`.
+ */
+export function pickAccent({ index = 0, plan = null, lastAccent = '', random = false, base = 'en-US', locked = '' } = {}) {
+  if (locked) return locked
+  if (!random) return base
+  const order = ['en-US', 'en-GB', 'en-AU']
+  const list = plan && plan.length ? plan : order
+  let accent = list[index % list.length]
+  if (lastAccent && accent === lastAccent) {
+    let picked = ''
+    for (let step = 1; step < list.length; step++) {
+      const candidate = list[(index + step) % list.length]
+      if (candidate !== lastAccent) { picked = candidate; break }
+    }
+    accent = picked || order.find(value => value !== lastAccent) || accent
+  }
+  return accent
+}
+
+/** Most recent accent a word was played in, from archived rounds. */
+export function previousAccent(rounds, wordId, excludeRoundId = '') {
+  for (const round of [...(rounds || [])].reverse()) {
+    if (round.id === excludeRoundId) continue
+    const item = (round.items || []).find(entry => entry.wordId === wordId)
+    if (item && item.firstSoundAt != null && item.accent) return item.accent
+  }
+  return ''
+}
+
+/** An independent first-answer failure: resolved, not a slip or suspect audio, not a pass. */
+export function isIndependentFailure(item) {
+  if (!item || !item.resolved) return false
+  if (item.cause === '手滑' || item.cause === 'audio' || item.audioSuspect) return false
+  return !independentPass(item)
+}
+
+/** Consecutive independent first-answer failures across rounds, ending at this one. */
+export function consecutiveFailures(historyRounds, activeRound, wordId) {
+  const current = activeRound?.items?.find(item => item.wordId === wordId)
+  if (!isIndependentFailure(current)) return 0
+  let count = 1
+  for (const round of [...(historyRounds || [])].reverse()) {
+    if (round.origin === 'voice') continue
+    const item = (round.items || []).find(entry => entry.wordId === wordId)
+    if (!item || !item.resolved) continue
+    if (isIndependentFailure(item)) count += 1
+    else break
+    if (count >= 5) break
+  }
+  return count
+}
+
+/**
+ * Error-type diagnosis → recommended training. The user can always override.
+ * Returns null for an independent pass that is not slow.
+ */
+export function diagnoseItem(item, { bankWords = null, confusable = [], consecutive = 0 } = {}) {
+  if (!item || !item.resolved) return null
+  let result = null
+  if (item.firstCorrect) {
+    const slow = item.answerMs != null && item.budgetMs && item.answerMs > item.budgetMs * 0.8
+    if (slow) result = { type: 'slow', label: '会拼但偏慢', action: '压缩限时再测', target: 'budget', reason: `作答 ${(item.answerMs / 1000).toFixed(1)} 秒，超过预算 80%` }
+  } else {
+    const cause = item.cause || ''
+    const answer = tidy(item.firstAnswer || '')
+    const answerKey = norm(answer)
+    if (cause === '音频可疑' || item.audioSuspect) {
+      result = { type: 'audio', label: '音频可疑', action: '换声确认', target: 'voice', reason: '先换一位说话人或口音重听，不增加错词次数' }
+    } else if (cause === '手滑') {
+      result = { type: 'slip', label: '偶然手误', action: '暂不进入长期复习', target: 'remove', reason: '保留本次失分，不新增跨日任务；同差异反复出现再复核' }
+    } else if (cause === '句中漏听') {
+      result = { type: 'context', label: '单词会、句子里漏听', action: '转入句子填空', target: 'sentence', reason: '去句子填空练弱读、连读或连续两空，暂停孤词重复' }
+    } else if (item.skipped || item.expired || !answerKey) {
+      result = { type: 'unrecognized', label: '完全没听出来', action: '多口音对照 + 慢速重听', target: 'follow', reason: '先换口音慢速听，再跟写一遍' }
+    } else if ((confusable || []).map(norm).includes(answerKey) || (bankWords && answerKey !== norm(item.word) && bankWords.has(answerKey))) {
+      result = { type: 'heard-other', label: '听成另一个词', action: '双词交替辨音', target: 'pairs', pair: answer, reason: `把「${item.word}」听成了「${answer}」：先做双词对听，再换人读` }
+    } else {
+      result = { type: 'spelling', label: '听懂了、拼错了', action: '拼写拆分 + 三阶段跟写', target: 'follow', reason: '拼写差异：先看易错片段，再遮词听写' }
+    }
+  }
+  if (result && consecutive >= 3) result = { ...result, intensive: true, action: `${result.action}（已连续 ${consecutive} 轮失败）` }
+  return result
+}
+
 /** Parse pasted word lists: one per line, or separated by commas/semicolons. */
 export function parseWordList(text) {
   const raw = String(text || '').split(/[\n,;，；]+/).map(tidy).filter(Boolean)

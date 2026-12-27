@@ -8,6 +8,7 @@ import { taskForStep } from '../data/writingTasks.js'
 import { loadWritingProgress, saveWritingProgress } from '../storage.js'
 import MarkdownText from '../components/MarkdownText.jsx'
 import PracticeTimer from '../components/PracticeTimer.jsx'
+import SentenceLab from './SentenceLab.jsx'
 import { Badge, Button, Field, Notice, PageHeader, Panel, SectionTitle, Select, TextArea, TextInput } from '../components/ui.jsx'
 
 function countWords(text) {
@@ -18,6 +19,7 @@ export default function WritingPage() {
   const { settings, requestModel, knowledgeState, updateKnowledge } = useIelts()
   const location = useLocation()
   const [progress, setProgress] = useState(() => loadWritingProgress())
+  const sentenceMode = new URLSearchParams(location.search).get('mode') === 'sentences'
   const requested = new URLSearchParams(location.search).get('step')
   const selected = getWritingLadder().some(item => item.id === requested) ? requested : 't1-intro'
   const navigate = useNavigate()
@@ -212,10 +214,18 @@ export default function WritingPage() {
       <PageHeader
         eyebrow="DELIBERATE PRACTICE"
         title="写作训练"
-        description="把一篇作文拆成可反复练的小步骤。每一步必须先提交并拿到反馈，下一步才解锁；反馈最多指出三处最值得改的问题，不整篇重写。"
-        actions={<Button variant="subtle" onClick={() => setKnowledgeOpen(true)}>打开知识卡片</Button>}
+        description={sentenceMode
+          ? '语法专项（时态、主谓一致、非谓语、从句、长难句等）与写作句子训练（升级、改写、中译英、论证、图表、流程、中式英语）。独立作答 → 即时反馈 → 中文解释 → 参考表达 → 自己重写 → 错题间隔复测。'
+          : '把一篇作文拆成可反复练的小步骤。每一步必须先提交并拿到反馈，下一步才解锁；反馈最多指出三处最值得改的问题，不整篇重写。'}
+        actions={sentenceMode ? undefined : <Button variant="subtle" onClick={() => setKnowledgeOpen(true)}>打开知识卡片</Button>}
       />
 
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="写作训练模式">
+        <button type="button" role="tab" aria-selected={!sentenceMode} onClick={() => navigate('/ielts/writing', { replace: true })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${!sentenceMode ? 'border-accent-border bg-accent-soft text-accent' : 'border-border-soft bg-surface text-fg-muted hover:border-border-strong'}`}>写作训练</button>
+        <button type="button" role="tab" aria-selected={sentenceMode} onClick={() => navigate('/ielts/writing?mode=sentences', { replace: true })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${sentenceMode ? 'border-accent-border bg-accent-soft text-accent' : 'border-border-soft bg-surface text-fg-muted hover:border-border-strong'}`}>语法与句子</button>
+      </div>
+
+      {sentenceMode ? <SentenceLab /> : (<>
       {!unlocked && (
         <Notice tone="warning" title="当前节点尚未解锁">
           {step.requires.length ? `需要先完成并提交：${step.requires.map(id => ladder.find(item => item.id === id)?.title || id).join('、')}。` : '请完成前置步骤。'}
@@ -321,6 +331,7 @@ export default function WritingPage() {
         importNotes={importNotes}
         notes={importedNotes}
       />
+      </>)}
     </div>
   )
 }

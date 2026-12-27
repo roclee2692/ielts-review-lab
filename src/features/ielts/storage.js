@@ -6,6 +6,7 @@ import {
 import { MISTAKE_KEYS } from '../../services/storage/MistakesStore.js'
 import { causeRecurrence } from './core/recurrence.js'
 import { extractPartNumber } from './domain/testSets.js'
+import { isConfirmedCause, isDisputedEvidence } from './domain/review.js'
 import { BUILTIN_METHODS, normalizeMethod, examView } from './data/methods.js'
 
 function scoredReviews() {
@@ -35,18 +36,57 @@ export function loadReviewSummaries() {
 }
 
 export function reviewRecurrence(records, reviews = loadReviewSummaries()) {
+  // 同一个 attemptId 在阅读和听力下是两场独立复盘，不能合并。
+  const sessionKey = (module, id) => `${module}\u0000${id}`
   const sessions = new Map()
   const ids = new Map()
+  const disputed = new Set()
   for (const review of reviews) {
     const id = review.attemptId || review.id
-    ids.set(review.id,id)
-    const prior = sessions.get(id)
-    sessions.set(id, {id, module:review.module, origin:review.origin, createdAt:review.createdAt,
-      questionTypes:[...new Set([...(prior?.questionTypes || []), ...(review.questionTypes || [])])]})
+    const key = sessionKey(review.module, id)
+    ids.set(sessionKey(review.module, review.id), key)
+    const prior = sessions.get(key)
+    sessions.set(key, {id: key, module: review.module, origin: review.origin ?? prior?.origin, createdAt: review.createdAt,
+      questionTypes:[...new Set([...(prior?.questionTypes || []), ...(review.questionTypes || [])])],
+      total: review.total ?? prior?.total,
+      observed: prior?.observed})
+    if (isDisputedEvidence(review)) disputed.add(key)
   }
-  return causeRecurrence([...sessions.values()],records.filter(r=>r.domain==='ielts').map(r=>({
-    reviewId:r.metadata?.attemptId || ids.get(r.metadata?.reviewId),
-    type:r.type, module:r.module, cause:r.errorCause,
+  // 只有本人确认的错因才能建立错因或计入复发；只有真实观察过的场次
+  // （判分复盘、有确认错因或有题型证据）才能作为可比证据。
+  // 有争议/撤回/跳过的记录既不能确立错因，也不能当“未复发”的干净证据。
+  const observed = new Set()
+  const unconfirmedTypes = new Map()
+  const noteUnconfirmed = (key, type) => {
+    if (!key) return
+    if (!unconfirmedTypes.has(key)) unconfirmedTypes.set(key, new Set())
+    if (type) unconfirmedTypes.get(key).add(type)
+  }
+  const resolveSession = record => {
+    const attemptId = record.metadata?.attemptId
+    return attemptId
+      ? sessionKey(record.module, attemptId)
+      : ids.get(sessionKey(record.module, record.metadata?.reviewId))
+  }
+  const classified = records.filter(record => record.domain === 'ielts').map(record => {
+    const key = resolveSession(record)
+    const disputedRecord = isDisputedEvidence(record)
+    if (disputedRecord && key) disputed.add(key)
+    if (isConfirmedCause(record)) {
+      if (key && !disputedRecord) observed.add(key)
+      return { record, key, confirmed: !disputedRecord }
+    }
+    noteUnconfirmed(key, record.type)
+    return { record, key, confirmed: false }
+  })
+  return causeRecurrence([...sessions.values()].map(session => ({
+    ...session,
+    // 整场复盘被标记有争议/撤回时，它既不能确立错因，也不能进任何分母。
+    // 题型覆盖本身不构成干净证据；分母只收已判分场次或含本人确认错因的场次。
+    observed: disputed.has(session.id) ? false : session.observed ?? (observed.has(session.id) || (session.origin !== 'ai' && session.total != null)),
+    unconfirmedTypes: [...(unconfirmedTypes.get(session.id) || [])],
+  })), classified.filter(item => item.confirmed && !disputed.has(item.key)).map(({ record, key }) => ({
+    reviewId: key, type: record.type, module: record.module, cause: record.errorCause,
   })))
 }
 

@@ -1,0 +1,423 @@
+/* exam/Reading.css — Reading 阶段独立作用域样式（前缀 rx-，浅色/深色自适应）。 */
+
+.rx {
+  --rx-bg: #eef2f7;
+  --rx-panel: #ffffff;
+  --rx-ink: #0f172a;
+  --rx-muted: #5b6b7f;
+  --rx-line: #dbe3ec;
+  --rx-accent: #0369a1;
+  --rx-accent-soft: #e0f2fe;
+  --rx-flag: #b45309;
+  --rx-answer: #047857;
+  --rx-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--rx-bg);
+  color: var(--rx-ink);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: var(--rx-size, 17px);
+  line-height: 1.55;
+}
+
+@media (prefers-color-scheme: dark) {
+  .rx {
+    --rx-bg: #0b1220;
+    --rx-panel: #131c2e;
+    --rx-ink: #e2e8f0;
+    --rx-muted: #94a3b8;
+    --rx-line: #27344d;
+    --rx-accent: #7dd3fc;
+    --rx-accent-soft: #0c3a5b;
+    --rx-flag: #fbbf24;
+    --rx-answer: #34d399;
+  }
+}
+
+.rx button {
+  font: inherit;
+  color: inherit;
+}
+
+/* 顶栏（不含计时器，计时归共享外壳） */
+.rx-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.45rem 0.9rem;
+  background: var(--rx-panel);
+  border-bottom: 1px solid var(--rx-line);
+}
+.rx-label {
+  color: var(--rx-accent);
+  font-size: 0.95em;
+}
+.rx-tools,
+.rx-hightools {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.rx-tools button,
+.rx-ghost,
+.rx-swatch {
+  border: 1px solid var(--rx-line);
+  background: transparent;
+  border-radius: 6px;
+  padding: 0.15rem 0.5rem;
+  cursor: pointer;
+}
+.rx-tools button:hover:not(:disabled),
+.rx-ghost:hover:not(:disabled) {
+  background: var(--rx-accent-soft);
+}
+.rx-swatch {
+  width: 1.4rem;
+  height: 1.2rem;
+  padding: 0;
+}
+.rx-swatch:focus-visible {
+  outline: 2px solid var(--rx-accent);
+  outline-offset: 1px;
+}
+.rx-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--rx-muted);
+  font-size: 0.78em;
+}
+.rx-empty {
+  padding: 2rem;
+}
+
+/* 双栏主体：左右独立滚动 */
+.rx-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.rx-pane {
+  overflow: auto;
+  min-width: 0;
+  background: var(--rx-panel);
+}
+.rx-passage {
+  flex: 0 1 auto;
+  padding: 1rem 1.2rem 2.5rem;
+  border-right: 1px solid var(--rx-line);
+}
+.rx-title {
+  margin: 0 0 0.8rem;
+  font-size: 1.15em;
+  line-height: 1.35;
+}
+.rx-prose {
+  white-space: pre-wrap;
+  font-size: var(--rx-size, 17px);
+}
+.rx-mark {
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+  cursor: pointer;
+}
+.rx-divider {
+  flex: 0 0 7px;
+  background: var(--rx-bg);
+  border-left: 1px solid var(--rx-line);
+  border-right: 1px solid var(--rx-line);
+  cursor: col-resize;
+  touch-action: none;
+}
+.rx-divider:focus-visible {
+  outline: 2px solid var(--rx-accent);
+  outline-offset: -2px;
+}
+.rx-questions {
+  flex: 1 1 0;
+  padding: 1rem 1.1rem 2.5rem;
+}
+
+/* 题目块 */
+.rx-question {
+  padding: 0.7rem 0 0.4rem;
+  border-bottom: 1px dashed var(--rx-line);
+}
+.rx-instruction {
+  margin: 0.4rem 0 0.6rem;
+  color: var(--rx-muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.rx-stem {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.rx-qnum {
+  flex: 0 0 auto;
+  min-width: 1.7em;
+  text-align: center;
+  background: var(--rx-accent-soft);
+  color: var(--rx-accent);
+  border-radius: 6px;
+  padding: 0.05em 0.3em;
+  font-size: 0.85em;
+}
+.rx-flagbtn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 1.05em;
+  color: var(--rx-muted);
+}
+.rx-flagbtn.rx-flagged {
+  color: var(--rx-flag);
+}
+.rx-input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--rx-line);
+  border-bottom: 2px solid var(--rx-muted);
+  border-radius: 6px 6px 0 0;
+  padding: 0.2rem 0.5rem;
+  margin: 0.45rem 0;
+  max-width: 22rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+.rx-input:focus-visible {
+  outline: 2px solid var(--rx-accent);
+  outline-offset: 1px;
+}
+.rx-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0.45rem 0;
+}
+.rx-choice {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  border: 1px solid var(--rx-line);
+  border-radius: var(--rx-radius);
+  padding: 0.2rem 0.6rem;
+  cursor: pointer;
+}
+.rx-choice.rx-block {
+  flex-basis: 100%;
+}
+.rx-choice.rx-picked {
+  border-color: var(--rx-accent);
+  background: var(--rx-accent-soft);
+}
+/* 匹配题组共享选项图例 */
+.rx-legend {
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--rx-line);
+  border-radius: var(--rx-radius);
+  background: var(--rx-bg);
+  font-size: 0.85em;
+}
+.rx-legend div {
+  display: flex;
+  gap: 0.45rem;
+  padding: 0.1rem 0;
+}
+.rx-legend b {
+  flex: 0 0 auto;
+  min-width: 1.6em;
+  color: var(--rx-accent);
+}
+
+/* 词库（summary/note/flow-chart 共享词库） */
+.rx-wordbank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px dashed var(--rx-line);
+  border-radius: var(--rx-radius);
+  font-size: 0.85em;
+}
+.rx-wordbank b {
+  color: var(--rx-muted);
+  margin-right: 0.3rem;
+}
+.rx-wordbank span {
+  border: 1px solid var(--rx-line);
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem;
+  background: var(--rx-accent-soft);
+  color: var(--rx-accent);
+}
+
+/* 结构图（经 sanitize 的内联 SVG） */
+.rx-figure {
+  margin: 0.5rem 0;
+  padding: 0.6rem;
+  border: 1px solid var(--rx-line);
+  border-radius: var(--rx-radius);
+  overflow: auto;
+}
+.rx-figure svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+/* 导入 SVG 消毒后以 img data URI 渲染（不经 innerHTML）。 */
+.rx-figure img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* 结构化表格题 */
+.rx-table {
+  border-collapse: collapse;
+  margin: 0.5rem 0 0.8rem;
+  width: 100%;
+  max-width: 42rem;
+  font-size: 0.92em;
+}
+.rx-table th,
+.rx-table td {
+  border: 1px solid var(--rx-line);
+  padding: 0.35rem 0.55rem;
+  text-align: left;
+  vertical-align: middle;
+}
+.rx-table th {
+  background: var(--rx-accent-soft);
+  color: var(--rx-accent);
+  font-weight: 600;
+}
+.rx-table .rx-input {
+  margin: 0;
+  max-width: none;
+  min-width: 9rem;
+  width: auto;
+}
+
+/* 内嵌进表格的题在题干下方的占位说明 */
+.rx-embednote {
+  margin: 0.3rem 0;
+  color: var(--rx-muted);
+  font-size: 0.8em;
+}
+
+.rx-qactions {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 0.3rem;
+  font-size: 0.85em;
+}
+.rx-qactions summary {
+  cursor: pointer;
+  color: var(--rx-muted);
+}
+.rx-note {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.4rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--rx-line);
+  border-radius: 6px;
+  padding: 0.4rem;
+  resize: vertical;
+}
+
+/* 底部编号导航状态 */
+.rx-nav {
+  border-top: 1px solid var(--rx-line);
+  background: var(--rx-panel);
+  padding: 0.5rem 0.9rem 0.7rem;
+  max-height: 30%;
+  overflow: auto;
+}
+.rx-status {
+  color: var(--rx-muted);
+  font-size: 0.82em;
+  margin-bottom: 0.4rem;
+}
+.rx-navgroups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+}
+.rx-navgroup.rx-on .rx-partbtn {
+  background: var(--rx-accent);
+  color: var(--rx-panel);
+  border-color: var(--rx-accent);
+}
+.rx-partbtn {
+  border: 1px solid var(--rx-line);
+  background: transparent;
+  border-radius: var(--rx-radius);
+  padding: 0.2rem 0.6rem;
+  cursor: pointer;
+  font-size: 0.85em;
+  margin-bottom: 0.35rem;
+}
+.rx-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.rx-num {
+  min-width: 2em;
+  border: 1px solid var(--rx-line);
+  background: transparent;
+  border-radius: 6px;
+  padding: 0.1rem 0.2rem;
+  cursor: pointer;
+  font-size: 0.8em;
+}
+.rx-num.rx-answered {
+  border-color: var(--rx-answer);
+  color: var(--rx-answer);
+  font-weight: 700;
+}
+.rx-num.rx-flagged {
+  background: var(--rx-flag);
+  border-color: var(--rx-flag);
+  color: #fff;
+}
+
+/* 暂停态 */
+.rx[data-paused='true'] .rx-body,
+.rx[data-paused='true'] .rx-nav {
+  opacity: 0.55;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 窄屏：纵向堆叠，隐藏竖向拖拽条 */
+@media (max-width: 860px) {
+  .rx-body {
+    flex-direction: column;
+  }
+  .rx-passage {
+    flex-basis: auto !important;
+    max-height: 48%;
+    border-right: none;
+    border-bottom: 1px solid var(--rx-line);
+  }
+  .rx-divider {
+    display: none;
+  }
+}

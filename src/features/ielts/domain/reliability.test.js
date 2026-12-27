@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { clearIeltsData, exportIeltsData, importIeltsData, saveIeltsSettings, loadIeltsSettings, flushCheckpoints } from '../../../services/storage/IeltsStore.js'
+import { updateMistakeRecord } from '../../../services/storage/MistakesStore.js'
 import { reviewRecurrence, saveReviewSummary, loadReviewSummaries } from '../storage.js'
 import { firstListen, listenStats, mistakeList, dueMistakes } from './speedDictation.js'
 import { completedCompanion, score, withAttemptIds } from '../questionBank/companionReview.js'
@@ -134,8 +135,17 @@ test('AI imports keep an identity without inventing an exam score',()=>{
   expect(reviews.every(r=>r.origin==='ai'&&r.total==null)).toBe(true)
   expect(buildTestSetReports(reviews)).toHaveLength(0)
   const errors=JSON.parse(localStorage.getItem('irl-mistake-records')).records
-  const unrelated={module:'reading',id:'other',createdAt:Date.now()+100,questionTypes:['tfng']}
-  expect(reviewRecurrence(errors,[...reviews,unrelated])[0]).toMatchObject({recurred:1,sessionsAfter:1,rate:1})
-  const comparable={...unrelated,id:'same',questionTypes:[errors[0].type]}
-  expect(reviewRecurrence(errors,[...reviews,unrelated,comparable])[0].rate).toBe(0.5)
+  // 只有已判分场次才能作为“未复发”的分母证据。
+  const scored={module:'reading',id:'other',createdAt:Date.now()+100,questionTypes:['tfng'],total:13,correct:13,wrong:0,origin:'manual'}
+  // AI 建议的错因不等于本人确认：只有模型建议时，任何个人复发率都不成立。
+  expect(reviewRecurrence(errors,reviews)).toEqual([])
+  updateMistakeRecord(errors[0].id,{causeSource:'user'})
+  const confirmed=JSON.parse(localStorage.getItem('irl-mistake-records')).records
+  // 本人确认后错因才成立；后续仍是 AI 建议的场次不提供证据。
+  expect(reviewRecurrence(confirmed,reviews)[0]).toMatchObject({recurred:0,sessionsAfter:0,rate:null})
+  const comparable={...scored,id:'same',questionTypes:[confirmed[0].type]}
+  expect(reviewRecurrence(confirmed,[...reviews,scored,comparable])[0].rate).toBe(0)
+  // 未知（未判分）场次即使有题型覆盖也不是干净证据，不能计入分母。
+  const unscored={...scored,id:'unscored',createdAt:Date.now()+200,total:null,correct:null,wrong:null}
+  expect(reviewRecurrence(confirmed,[...reviews,comparable,unscored])[0]).toMatchObject({recurred:0,sessionsAfter:1,rate:0})
 })

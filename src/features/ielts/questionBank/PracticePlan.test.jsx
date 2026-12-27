@@ -2,6 +2,7 @@ import {it,expect} from 'vitest'
 import {render,screen,fireEvent} from '@testing-library/react'
 import {MemoryRouter} from 'react-router-dom'
 import PracticePlan from './PracticePlan.jsx'
+import {getExamSessionEngine,resetExamSessionEngine} from '../exam/ExamSessionEngine.js'
 
 it('keeps prior listening progress paused and restores both writing drafts',()=>{
   localStorage.setItem('pair.run',JSON.stringify({names:['Trip','','',''],mins:30,times:[0,0,0,0],index:0,since:Date.now()-5000}))
@@ -56,6 +57,46 @@ it('copies only the selected title, including version and Chinese, without chang
   }
 })
 
+it('preserves menu-bar section switches, pauseCount, and difficultyMarks across leave/return and local clicks',()=>{
+  resetExamSessionEngine()
+  localStorage.removeItem('pair.subjects.v1')
+  localStorage.removeItem('pair.run')
+  const first=render(<MemoryRouter><PracticePlan/></MemoryRouter>)
+  fireEvent.click(screen.getByText('开始计时'))
+  const engine=getExamSessionEngine()
+  expect(engine.getState().status).toBe('running')
+
+  // Leave companion page completely (unmount)
+  first.unmount()
+
+  // Simulate macOS menu bar controlling engine while companion page is unmounted
+  engine.dispatch({type:'PAUSE'})
+  engine.dispatch({type:'SELECT_SECTION',payload:{section:1}})
+  engine.dispatch({type:'MARK_DIFFICULTY',payload:{note:'away-mark'}})
+  engine.dispatch({type:'RESUME'})
+  expect(engine.getState().currentSection).toBe(1)
+  expect(engine.getState().difficultyMarks).toHaveLength(1)
+  expect(engine.getState().pauseCount).toBe(1)
+
+  // Return to companion page: MUST pull from engine instead of clobbering it with START!
+  const second=render(<MemoryRouter><PracticePlan/></MemoryRouter>)
+  expect(engine.getState().currentSection).toBe(1)
+  expect(engine.getState().status).toBe('running')
+  expect(engine.getState().difficultyMarks).toHaveLength(1)
+  expect(engine.getState().pauseCount).toBe(1)
+  expect(screen.getByRole('button',{name:/^P2/}).getAttribute('aria-pressed')).toBe('true')
+
+  // Clicking local Pause while mounted must dispatch incremental PAUSE, keeping difficultyMarks intact
+  fireEvent.click(screen.getByText('暂停'))
+  expect(engine.getState().status).toBe('paused')
+  expect(engine.getState().difficultyMarks).toHaveLength(1)
+  expect(engine.getState().pauseCount).toBe(2)
+
+  second.unmount()
+  resetExamSessionEngine()
+  localStorage.removeItem('pair.subjects.v1')
+})
+
 it('unlocks a timed-out writing session and preserves both tasks on new practice',async()=>{
   const calls=[]
   const previous=window.webkit
@@ -85,4 +126,44 @@ it('unlocks a timed-out writing session and preserves both tasks on new practice
     window.webkit=previous
     localStorage.removeItem('pair.subjects.v1')
   }
+})
+
+it('preserves menu-bar section switches, pauseCount, and difficultyMarks across leave/return and local clicks',()=>{
+  resetExamSessionEngine()
+  localStorage.removeItem('pair.subjects.v1')
+  localStorage.removeItem('pair.run')
+  const first=render(<MemoryRouter><PracticePlan/></MemoryRouter>)
+  fireEvent.click(screen.getByText('开始计时'))
+  const engine=getExamSessionEngine()
+  expect(engine.getState().status).toBe('running')
+
+  // Leave companion page completely (unmount)
+  first.unmount()
+
+  // Simulate macOS menu bar controlling engine while companion page is unmounted
+  engine.dispatch({type:'PAUSE'})
+  engine.dispatch({type:'SELECT_SECTION',payload:{section:1}})
+  engine.dispatch({type:'MARK_DIFFICULTY',payload:{note:'away-mark'}})
+  engine.dispatch({type:'RESUME'})
+  expect(engine.getState().currentSection).toBe(1)
+  expect(engine.getState().difficultyMarks).toHaveLength(1)
+  expect(engine.getState().pauseCount).toBe(1)
+
+  // Return to companion page: MUST pull from engine instead of clobbering it with START!
+  const second=render(<MemoryRouter><PracticePlan/></MemoryRouter>)
+  expect(engine.getState().currentSection).toBe(1)
+  expect(engine.getState().status).toBe('running')
+  expect(engine.getState().difficultyMarks).toHaveLength(1)
+  expect(engine.getState().pauseCount).toBe(1)
+  expect(screen.getByRole('button',{name:/^P2/}).getAttribute('aria-pressed')).toBe('true')
+
+  // Clicking local Pause while mounted must dispatch incremental PAUSE, keeping difficultyMarks intact
+  fireEvent.click(screen.getByText('暂停'))
+  expect(engine.getState().status).toBe('paused')
+  expect(engine.getState().difficultyMarks).toHaveLength(1)
+  expect(engine.getState().pauseCount).toBe(2)
+
+  second.unmount()
+  resetExamSessionEngine()
+  localStorage.removeItem('pair.subjects.v1')
 })

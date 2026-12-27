@@ -49,12 +49,16 @@ describe('method trend', () => {
 })
 
 describe('weakness profile', () => {
-  test('“待归类” is never the top cause', () => {
+  test('“待归类” is never the top cause, and only a learner-confirmed cause can be', () => {
     const profile = buildWeaknessProfile([
       record('a', '待归类'), record('b', '待归类'), record('c', '单复数'),
     ].map(item => ({ ...item, createdAt: 1 })))
-    expect(profile.topCause).toBe('单复数')
     expect(profile.unclassified).toBe(2)
+    expect(profile.confirmedTotal).toBe(0)
+    expect(profile.topCause).toBe('')
+    expect(buildWeaknessProfile([
+      { ...record('c', '单复数'), createdAt: 1, causeSource: 'user' },
+    ]).topCause).toBe('单复数')
   })
 })
 

@@ -124,6 +124,14 @@ export function pickRandom(pool, count, rng = Math.random) {
   return unique.slice(0, Math.max(0, Math.min(count, unique.length)))
 }
 
+/** Balanced random accent order: every block of 3 contains US, GB and AU once. */
+export function balancedAccentPlan(count, rng = Math.random) {
+  const accents = ['en-US', 'en-GB', 'en-AU']
+  const plan = []
+  while (plan.length < count) plan.push(...shuffle(accents, rng))
+  return plan.slice(0, count)
+}
+
 export function normalizeSize(size, available) {
   if (size === 'all') return available
   const n = Number(size)
@@ -198,6 +206,7 @@ export function makeRound(state, {
     accent: settings.accent,
     voiceOffset: 0,
     voicePlan: voicePlan || null,
+    accentPlan: settings.randomAccent && origin !== 'voice' ? balancedAccentPlan(entries.length) : null,
     targetIds: origin === 'initial' ? [] : [...targetIds],
     mixedIds: [...mixedIds],
     items: entries.map(entry => {

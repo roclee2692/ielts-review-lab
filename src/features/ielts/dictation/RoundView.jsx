@@ -100,6 +100,9 @@ function AnsweredRow({ lab, item, index, round, rowRef }) {
   const tag = itemTag(item, lab.settings)
   const fav = (lab.state.favorites || []).includes(item.wordId)
   const wrong = !item.skipped && !item.firstCorrect
+  // Test mode settles the whole round at once: wrong/skipped words stay masked
+  // until settlement, so Tab/skip cannot leak the answer mid-round.
+  const blind = round.mode === 'test' && round.stage === 'answering' && !item.firstCorrect
   return (
     <li className="dlab-row dlab-answered" ref={rowRef} data-word-id={item.wordId} data-tone={tag.tone}>
       <div className="dlab-idx">{pad2(index + 1)}</div>
@@ -109,14 +112,14 @@ function AnsweredRow({ lab, item, index, round, rowRef }) {
             <>
               <s className="dlab-wrong">{item.firstAnswer || '（空）'}</s>
               <span className="dlab-arrow-sep" aria-hidden="true"> → </span>
-              <strong className="dlab-correct">{item.word}</strong>
+              <strong className={blind ? 'dlab-mask' : 'dlab-correct'} aria-label={blind ? '测试结束后揭晓' : undefined}>{blind ? '■'.repeat(8) : item.word}</strong>
             </>
           ) : (
-            <strong className="dlab-correct">{item.word}</strong>
+            <strong className={blind ? 'dlab-mask' : 'dlab-correct'} aria-label={blind ? '测试结束后揭晓' : undefined}>{blind ? '■'.repeat(8) : item.word}</strong>
           )}
         </div>
         <div className="dlab-answer-meta">
-          {item.meaning && <span className="dlab-meaning">{item.meaning}</span>}
+          {!blind && item.meaning && <span className="dlab-meaning">{item.meaning}</span>}
           {item.cause && <span className="dlab-mini-tag">{item.cause}</span>}
           {item.audioSuspect && <span className="dlab-mini-tag warn">音频待核</span>}
           {item.early && <span className="dlab-mini-tag">提前完成</span>}
@@ -126,7 +129,7 @@ function AnsweredRow({ lab, item, index, round, rowRef }) {
       <div className="dlab-row-side">
         <span className="dlab-tag" data-tone={tag.tone}>{tag.label}</span>
         <div className="dlab-row-actions">
-          <ListenMenu lab={lab} item={item} round={round} />
+          {!blind && <ListenMenu lab={lab} item={item} round={round} />}
           <button
             type="button"
             className="dlab-star"
@@ -223,7 +226,7 @@ export default function RoundView({ lab }) {
     if (layout === 'list' && awayRef.current) return undefined
     const timer = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 30)
     return () => clearTimeout(timer)
-  }, [round.cursor, round.id, paused, waitingResume, layout])
+  }, [round.cursor, round.id, paused, waitingResume, layout, item?.revealed])
 
   const changeLayout = next => {
     if (next === layout) return
@@ -245,7 +248,7 @@ export default function RoundView({ lab }) {
   }
 
   const replay = () => {
-    if (!item || item.resolved) return
+    if (!item || item.resolved || paused || waitingResume) return
     if (item.firstAnswer !== null) {
       lab.playOne(item.word, {
         accent: item.accent || round.accent || settings.accent,
@@ -259,21 +262,37 @@ export default function RoundView({ lab }) {
 
   const onKeyDown = event => {
     const native = event.nativeEvent
-    if (composingRef.current || composing || native?.isComposing || native?.keyCode === 229) return
+    if (composingRef.current || composing || native?.isComposing || native?.keyCode === 229) {
+      // IME keydowns must not leave a stale "clean Shift" for keyup to replay.
+      if (shiftRef.current) shiftRef.current.clean = false
+      return
+    }
+    // Any other keydown (plain or modified) means Shift was not tapped alone.
+    if (event.key !== 'Shift' && shiftRef.current) shiftRef.current.clean = false
     if (event.key === 'Enter') {
       event.preventDefault()
-      if (!event.repeat) lab.submitEnter()
+      if (event.repeat) return
+      if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+      if (paused || waitingResume) return
+      // In practice feedback (incl. timeout-open), Enter means 继续 — same as the button;
+      // the first answer stays frozen and typing the correct word still auto-corrects.
+      if (openAnswer && !isTest) lab.continueAfterWrong()
+      else lab.submitEnter()
+      return
+    }
+    if (event.key === 'ArrowDown') {
+      if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+      if (!settings.shortcuts || !timeoutOpen) return
+      event.preventDefault()
+      if (!event.repeat) lab.revealAnswer()
       return
     }
     if (event.key === 'Tab') {
-      if (event.shiftKey) {
+      if (event.shiftKey || !settings.shortcuts) {
         shiftRef.current = null
         return
       }
-      if (!settings.shortcuts) {
-        shiftRef.current = null
-        return
-      }
+      if (paused || waitingResume) return
       event.preventDefault()
       if (!event.repeat) lab.skipCurrent()
       return
@@ -350,7 +369,7 @@ export default function RoundView({ lab }) {
           <div className="dlab-feedback" role="status" aria-live="polite">
             {timeoutOpen ? (
               <div className="dlab-feedback-line">
-                <span className="dlab-feedback-note">已超时：输入已保留，答案尚未揭晓。可以继续盲写，或点「看答案」后再订正。</span>
+                <span className="dlab-feedback-note">已超时：输入已保留，可以继续盲写；或看答案后订正。</span>
               </div>
             ) : item.skipped ? (
               <div className="dlab-feedback-line">已跳过，正确词：<strong className="dlab-correct">{item.word}</strong>{item.meaning && <span className="dlab-meaning"> · {item.meaning}</span>}</div>
@@ -373,9 +392,20 @@ export default function RoundView({ lab }) {
             )}
             {timeoutOpen && (
               <div className="dlab-feedback-actions">
-                <span className="dlab-feedback-note">已超时：输入已保留，可以继续盲写；或看答案后再订正。</span>
-                <button type="button" className="dlab-btn subtle" onClick={() => lab.revealAnswer()}>看答案</button>
-                <button type="button" className="dlab-btn primary" onClick={() => lab.continueAfterWrong()}>继续</button>
+                <button
+                  type="button"
+                  className="dlab-btn subtle"
+                  aria-keyshortcuts={settings.shortcuts ? 'ArrowDown' : undefined}
+                  onClick={() => {
+                    lab.revealAnswer()
+                    setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0)
+                  }}
+                >
+                  看答案{settings.shortcuts && <kbd>↓</kbd>}
+                </button>
+                <button type="button" className="dlab-btn primary" aria-keyshortcuts="Enter" onClick={() => lab.continueAfterWrong()}>
+                  继续 <kbd>Enter</kbd>
+                </button>
               </div>
             )}
           </div>
@@ -386,6 +416,7 @@ export default function RoundView({ lab }) {
             ref={inputRef}
             className="dlab-input"
             aria-label="听写答案"
+            aria-keyshortcuts="Enter"
             placeholder={openAnswer ? '改成正确拼写会自动继续' : isTest ? '听到什么写什么（不即时判对错）' : '听到什么写什么'}
             value={item?.draft ?? ''}
             disabled={paused || waitingResume || !item || item.resolved}
@@ -430,7 +461,7 @@ export default function RoundView({ lab }) {
                 ↻ 再听 <kbd>Shift</kbd>
               </button>
               {!timeoutOpen && (
-                <button type="button" className="dlab-btn primary" onClick={() => lab.continueAfterWrong()}>
+                <button type="button" className="dlab-btn primary" aria-keyshortcuts="Enter" onClick={() => lab.continueAfterWrong()}>
                   继续 <kbd>Enter</kbd>
                 </button>
               )}
@@ -588,9 +619,10 @@ export default function RoundView({ lab }) {
         <div className="dlab-keys" aria-label="键盘提示">
           {settings.shortcuts ? (
             <>
-              <span><kbd>Enter</kbd> 检查</span>
+              <span><kbd>Enter</kbd> 检查 / 继续</span>
               <span><kbd>Shift</kbd> 轻按重听</span>
               <span><kbd>Tab</kbd> 跳过</span>
+              <span><kbd>↓</kbd> 超时后看答案</span>
               <span><kbd>Shift</kbd>+<kbd>Tab</kbd> 常规导航</span>
             </>
           ) : (

@@ -3,6 +3,7 @@ import Pronunciation from './Pronunciation.jsx'
 import {memo,useEffect,useMemo,useRef,useState} from 'react'
 import {firstListen,listenStats,rateText,append,decks,evaluate,timeFor,dueMistakes,practiceLimit,pronounce,sample} from '../domain/speedDictation.js'
 import {browserSpeechAvailable,englishVoices,localAccent} from '../ai/tts.js'
+import {offlineAvailable,speakOfflineFirst} from '../dictation/offline.js'
 import {Atlas,WordTable,Segment,regular,initial} from './WordAtlas.jsx'
 import {Button} from '../components/ui.jsx'
 import license from '../data/listeningWords.LICENSE.txt?raw'
@@ -77,6 +78,21 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
   const [expanded,expand]=useState(false)
   const [playing,mark]=useState(null)
   const preview=useRef(null)
+  const clipStop=useRef(null)
+  function stopClip(){clipStop.current?.();clipStop.current=null}
+  function cancelSpeech(){stopClip();window.speechSynthesis.cancel()}
+  function speakOut(u,word){
+    stopClip()
+    clipStop.current=speakOfflineFirst(u.text,{
+      word,
+      accent:u.lang||accent,
+      rate:u.rate||rate,
+      onStart:()=>u.onstart?.(),
+      onEnd:()=>u.onend?.(),
+      onError:()=>u.onerror?.({type:'error'}),
+      onFallback:()=>{window.speechSynthesis.speak(u)},
+    })
+  }
   const words=useMemo(()=>{
     const recent=new Map(log.rows.map(r=>[r.id||r.word.toLowerCase(),r]))
     const mistakes=new Map(pools.错题本.map(w=>[w.id,w]))
@@ -112,19 +128,21 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
   }
 
   function silence(){
-    if(preview.current){preview.current=null;window.speechSynthesis.cancel();mark(null)}
+    if(preview.current){preview.current=null;cancelSpeech();mark(null)}
   }
-  useEffect(()=>()=>{if(preview.current){preview.current=null;window.speechSynthesis.cancel()}},[])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(()=>()=>{if(preview.current){preview.current=null;cancelSpeech()}},[])
   function listen(w){
     const same=preview.current&&playing===w.id
     silence()
     if(same)return
     const voices=available?localAccent(englishVoices(accent),accent):[]
     const voice=reduced?daniel():voices.find(v=>v.name===voiceName)||voices[0]
-    if(!voice){warn('未找到所选地区的本地英语声音');return}
+    if(!voice&&!offlineAvailable()){warn('未找到所选地区的本地英语声音');return}
     warn('')
     const u=new SpeechSynthesisUtterance(pronounce(w,style))
-    u.voice=voice;u.lang=voice.lang;u.rate=rate
+    if(voice){u.voice=voice;u.lang=voice.lang}else u.lang=accent
+    u.rate=rate
     preview.current=u
     mark(w.id)
     u.onend=u.onerror=e=>{
@@ -133,7 +151,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
       mark(null)
       if(e?.type==='error')warn('朗读失败，请重试。')
     }
-    window.speechSynthesis.speak(u)
+    speakOut(u,w.say)
   }
   const due=dueMistakes(pools.错题本,Date.now())
   const list=group==='隔天复测'?due:pools.错题本.filter(w=>group==='已过关'?w.level===5:
@@ -161,7 +179,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
     clearTimeout(s.repeatTimer)
     s.speech=null
     s.pending=null
-    window.speechSynthesis.cancel()
+    cancelSpeech()
   }
   function stop(message=''){
     if(session.current){
@@ -172,6 +190,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
     show(null)
     warn(message)
   }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(()=>()=>{if(session.current){const s=session.current;session.current=null;clearPlayback(s)}},[])
   function save(next){
     try{
@@ -189,8 +208,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
     if(!replayable||session.current!==s||row?.num!==num)return
     clearPlayback(s)
     const u=new SpeechSynthesisUtterance(row.spoken)
-    u.voice=s.voice
-    u.lang=s.voice.lang
+    if(s.voice){u.voice=s.voice;u.lang=s.voice.lang}else u.lang=s.accent||accent
     u.rate=rate
     s.speech=u
     u.onstart=()=>{
@@ -201,7 +219,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
       show({...currentRow,count:s.items.length})
     }
     trackEnd(s,u)
-    window.speechSynthesis.speak(u)
+    speakOut(u,row.item?.say||row.item?.word||row.spoken)
     input.current?.focus()
   }
   function trackEnd(s,u,num=s.open[0]?.num){
@@ -227,9 +245,8 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
     const utterance=new SpeechSynthesisUtterance(spoken)
     const voices=localAccent(englishVoices(accent),accent)
     const voice=reduced?daniel():voices.find(v=>v.name===voiceName)||voices[0]
-    if(!voice){stop('未找到所选地区的本地英语声音，请检查系统的英语朗读设置后重试。本题不计分。');return}
-    utterance.voice=voice
-    utterance.lang=voice.lang
+    if(!voice&&!offlineAvailable()){stop('未找到所选地区的本地英语声音，请检查系统的英语朗读设置后重试。本题不计分。');return}
+    if(voice){utterance.voice=voice;utterance.lang=voice.lang}else utterance.lang=accent
     utterance.rate=rate
     s.voice=voice
     s.pending=utterance
@@ -244,7 +261,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
     }
     s.speech=utterance
     trackEnd(s,utterance,s.cursor+1)
-    window.speechSynthesis.speak(utterance)
+    speakOut(utterance,item.say)
   }
   function begin(){
     if(!ready||!available||!pool.length||session.current)return
@@ -254,10 +271,10 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
     const run={source,accent,voiceName,mode,repeats,delayed:blind,at:Date.now(),offset:prior.rows.length,count:items.length}
     if(!save({...prior,runs:[...prior.runs.filter(r=>r.offset<prior.rows.length),run]}))return
     setLastBlind(blind?run.at:null)
-    const s={attempted:new Set(),pendingWords:new Set(),planner,slowRetries:new Set(),misses:new Map(),coached:new Set(),items,cursor:0,open:[],pending:null}
+    const s={attempted:new Set(),pendingWords:new Set(),planner,slowRetries:new Set(),misses:new Map(),coached:new Set(),items,cursor:0,open:[],pending:null,accent}
     session.current=s
     warn('')
-    window.speechSynthesis.cancel()
+    cancelSpeech()
     show({waiting:true})
     play(s)
   }
@@ -402,7 +419,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
   const remaining=active&&!active.waiting?active.start==null?active.limit:Math.max(0,active.limit-now+active.start):0
   return <section className="studio">
     <header className="studio-head"><h1>拼写听写</h1>
-      {!live&&<Segment items={['听写','单词表','发音专项']} value={tab} label="听写视图" change={v=>{silence();view(v)}}/>}
+      {!live&&!dueOnly&&<Segment items={['听写','单词表','发音专项']} value={tab} label="听写视图" change={v=>{silence();view(v)}}/>}
       {live&&layoutSwitch}
       <small>{voiceName||'等待加载'} · {rate||1}×</small>
     </header>
@@ -425,13 +442,13 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
       train={items=>{silence();selectWords(items);choose('筛选词表');view('听写')}}/>}
     {!live&&tab==='听写'&&<div className="setup">
       <div className="filters">
-        <Button variant={reduced?'primary':'subtle'} aria-pressed={reduced} onClick={()=>selectDeck(reduced?previousDeck.current:shortDeck)}>{reduced?'退出英式省音':'英式省音 · 6 词'}</Button>
-        {pools['AI 复盘词汇']&&<button aria-pressed={source==='AI 复盘词汇'} onClick={()=>selectDeck('AI 复盘词汇')}>AI 复盘词汇 · {pools['AI 复盘词汇'].length}</button>}
-        <select aria-label="训练词库"  value={source} onChange={e=>selectDeck(e.target.value)}>
+        {!dueOnly&&<Button variant={reduced?'primary':'subtle'} aria-pressed={reduced} onClick={()=>selectDeck(reduced?previousDeck.current:shortDeck)}>{reduced?'退出英式省音':'英式省音 · 6 词'}</Button>}
+        {!dueOnly&&pools['AI 复盘词汇']&&<button aria-pressed={source==='AI 复盘词汇'} onClick={()=>selectDeck('AI 复盘词汇')}>AI 复盘词汇 · {pools['AI 复盘词汇'].length}</button>}
+        {!dueOnly&&<select aria-label="训练词库"  value={source} onChange={e=>selectDeck(e.target.value)}>
           {Object.entries(decksShown).map(([name,list])=><option key={name} value={name}>{name} · {list.length}</option>)}
-        </select>
+        </select>}
         <Segment items={['练习','测试','连续','学习']} value={mode} label="训练模式" change={setMode}/>
-        <small>上轮首听限时正确率 <b>{summary(results)}</b></small>
+        {!dueOnly&&<small>上轮首听限时正确率 <b>{summary(results)}</b></small>}
       </div>
       {source===soundName&&<p>当前口音按系统声音朗读，具体变体以真人示范为准。完整拼写判分，结束后显示对照。</p>}
       {reduced&&<div className="book-block">
@@ -446,7 +463,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
         </details>
       </div>}
       {book&&<div className="book-block">
-        <div className="flex flex-wrap items-center gap-2">{['常规','其他','全部','隔天复测','已过关'].map(g=>
+        <div className="flex flex-wrap items-center gap-2">{!dueOnly&&['常规','其他','全部','隔天复测','已过关'].map(g=>
           <Button key={g} aria-pressed={group===g} variant={group===g?'primary':'subtle'} onClick={()=>{filter(g);setLetter('')}}>{g}{g==='隔天复测'?' · '+due.length:''}</Button>)}
           {!blind&&<select aria-label="错题首字母" className="rounded-lg bg-surface p-2" value={letter} onChange={e=>setLetter(e.target.value)}>
             <option value="">全部首字母</option>
@@ -455,6 +472,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom,acc
           <b>{pool.length} 词</b>
         </div>
         {group==='隔天复测'&&<p>上次作答满 24 小时后出现，优先复测错词和慢词。{blind?'盲测随机播放一遍，交卷后查看拼写。':'切换到测试模式可记录隔日首听成绩。'}</p>}
+        {dueOnly&&!pool.length&&<p role="status">现在没有到期词，全部处理完了。<a href="/ielts">返回今日</a></p>}
       </div>}
       {(book?pool.some(w=>['例题','号码'].includes(w.category)):['筛选词表','电话例题','电话与编号','未考核','个人全部','复习队列','已答对复测','最近错拼','曾错后答对'].includes(source))&&<div className="flex flex-wrap items-center gap-2">
         <span>号码读法</span>{['逐位','连读','混合'].map(v=><Button key={v} variant={style===v?'primary':'subtle'} aria-pressed={style===v} onClick={()=>setStyle(v)}>{v}</Button>)}

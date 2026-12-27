@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useIelts } from '../context/IeltsContext.jsx'
+import { useIelts, useReviewQueue } from '../context/IeltsContext.jsx'
 import { LISTENING_CAUSES, MODULE_LABELS, READING_CAUSES, TYPE_LABELS } from '../data/causes.js'
-import { buildWeaknessProfile, methodTrend, synonymMechanismProfile } from '../domain/review.js'
+import { NON_CAUSES, buildWeaknessProfile, isConfirmedCause, methodTrend, synonymMechanismProfile } from '../domain/review.js'
 import { loadMethods, loadReviewSummaries, reviewRecurrence } from '../storage.js'
-import { buildReviewQueue } from '../domain/spacedRepetition.js'
 import { deleteMistakeRecord, updateMistakeRecord } from '../../../services/storage/MistakesStore.js'
 import { Badge, Button, EmptyState, Field, Notice, PageHeader, Panel, SectionTitle, Select, StatTile, TextInput } from '../components/ui.jsx'
 
 const ALL_CAUSES = [...new Set([...READING_CAUSES, ...LISTENING_CAUSES])]
+const CAUSE_SOURCE_LABEL = { user: '本人确认', rule: '规则判定', tag: '按你点的处境', inference: '推断', model: 'AI 建议' }
 
 export default function MistakesPage() {
-  const { records, allRecords, refreshRecords, replacements, vocabState, reviewSchedule } = useIelts()
+  const { records, allRecords, refreshRecords } = useIelts()
+  const reviewQueue = useReviewQueue()
   const [module, setModule] = useState('')
   const [type, setType] = useState('')
   const [cause, setCause] = useState('')
@@ -36,7 +37,6 @@ export default function MistakesPage() {
   }, [records]) // eslint-disable-line react-hooks/exhaustive-deps
   const mechanisms = useMemo(() => synonymMechanismProfile(records), [records])
   const recurrence = useMemo(() => reviewRecurrence(records), [records])
-  const reviewQueue = useMemo(() => buildReviewQueue({ records, replacements, vocabulary: vocabState, schedule: reviewSchedule }), [records, replacements, vocabState, reviewSchedule])
   const filtered = useMemo(() => {
     const from = days === 'all' ? 0 : Date.now() - Number(days) * 86400000
     return records.filter(record => {
@@ -58,6 +58,18 @@ export default function MistakesPage() {
 
   const changeCause = (id, nextCause) => {
     updateMistakeRecord(id, { errorCause: nextCause, causeSource: 'user' })
+    refreshRecords()
+  }
+
+  // 本人确认 AI 建议（错因不变）：确认后立即重算统计。
+  const confirmCause = id => {
+    updateMistakeRecord(id, { causeSource: 'user' })
+    refreshRecords()
+  }
+
+  // 显式撤回确认：错因保留，但回到“未确认”，不再作为个人错因证据。
+  const withdrawCause = id => {
+    updateMistakeRecord(id, { causeSource: '' })
     refreshRecords()
   }
 
@@ -100,12 +112,17 @@ export default function MistakesPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="IELTS 错题" value={profile.total} tone="danger" />
         <StatTile label="最常错题型" value={profile.topType ? TYPE_LABELS[profile.topType] || profile.topType : '暂无'} tone="info" />
-        <StatTile label="最集中错因" value={profile.topCause || '暂无'} tone="warning" hint={profile.unclassified ? `另有 ${profile.unclassified} 题还没定错因` : undefined} />
+        <StatTile
+          label="最集中错因"
+          value={profile.topCause || (profile.total ? '证据不足' : '暂无')}
+          tone="warning"
+          hint={profile.confirmedTotal ? `本人确认 ${profile.confirmedTotal} 条` : profile.total ? '尚无本人确认的错因' : undefined}
+        />
         <StatTile label="反复替换" value={profile.repeatedSynonyms.length} tone="accent" hint="出现两次及以上" />
       </div>
 
       <Panel>
-        <SectionTitle title="同类错误复发率" hint="按记录顺序统计。只有再次出现同一错因，或实际判分覆盖相关题型，才计入后续次数。AI 复盘未提及的错因不算进步。" />
+        <SectionTitle title="同类错误复发率" hint="只统计本人确认的错因。AI 建议、推断和标签不是本人确认，不能建立错因或证明进步；证据不足时显示“待验证”而不是 0%。" />
         {recurrence.length === 0 ? <p className="text-xs text-fg-faint">复盘两次以上、并给错题定了错因后才有数据。</p> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-left text-xs">
@@ -245,7 +262,7 @@ export default function MistakesPage() {
                   <div className="flex flex-wrap gap-2">
                     <Badge tone={record.module === 'listening' ? 'info' : record.module === 'algorithm' ? 'neutral' : 'accent'}>{MODULE_LABELS[record.module] || record.module}</Badge>
                     <Badge>{TYPE_LABELS[record.type] || record.type}</Badge>
-                    <Badge tone={record.causeSource === 'rule' ? 'success' : record.causeSource === 'user' || record.causeSource === 'tag' ? 'accent' : 'warning'}>{record.errorCause === '待归类' ? '还没定错因' : record.causeSource === 'rule' ? '规则判定' : record.causeSource === 'user' ? '你确认' : record.causeSource === 'tag' ? '按你点的处境' : record.causeSource === 'inference' ? '推断' : '模型建议'}</Badge>
+                    <Badge tone={record.causeSource === 'rule' ? 'success' : record.causeSource === 'user' ? 'accent' : 'warning'}>{CAUSE_SOURCE_LABEL[record.causeSource] || '未确认'}{record.errorCause === '待归类' ? ' · 还没定错因' : ''}</Badge>
                     <span className="text-[10px] text-fg-faint">{new Date(record.createdAt).toLocaleString('zh-CN')} · {record.source}</span>
                   </div>
                   <p className="mt-2 text-sm font-semibold leading-6 text-fg">{record.questionSummary}</p>
@@ -264,6 +281,9 @@ export default function MistakesPage() {
                       {ALL_CAUSES.map(item => <option key={item}>{item}</option>)}
                     </Select>
                   </Field>
+                  {isConfirmedCause(record)
+                    ? <Button variant="ghost" className="text-xs" onClick={() => withdrawCause(record.id)}>撤回确认</Button>
+                    : !NON_CAUSES.has(String(record.errorCause || '').trim()) && <Button variant="subtle" className="text-xs" onClick={() => confirmCause(record.id)}>确认此错因</Button>}
                   <Button variant="danger" className="text-xs" onClick={() => remove(record.id)}>删除</Button>
                 </div>
               </div>

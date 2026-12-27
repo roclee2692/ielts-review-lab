@@ -1,0 +1,258 @@
+/* exam/Writing 独占样式：exam-writing- 前缀避免与其他模块冲突；
+   亮暗两套配色跟随 [data-theme]，窄屏折叠为单列。 */
+
+.exam-writing {
+  --exw-border: #cbd5e1;
+  --exw-border-soft: #e2e8f0;
+  --exw-surface: #ffffff;
+  --exw-raised: #f8fafc;
+  --exw-fg: #0f172a;
+  --exw-muted: #64748b;
+  --exw-accent: #0369a1;
+  --exw-ok: #166534;
+  --exw-warn: #92400e;
+  --exw-warn-bg: #fef3c7;
+  --exw-ok-bg: #dcfce7;
+
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--exw-fg);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+[data-theme='dark'] .exam-writing {
+  --exw-border: #334155;
+  --exw-border-soft: #1e293b;
+  --exw-surface: #0f172a;
+  --exw-raised: #1e293b;
+  --exw-fg: #e2e8f0;
+  --exw-muted: #94a3b8;
+  --exw-accent: #7dd3fc;
+  --exw-ok: #86efac;
+  --exw-warn: #fcd34d;
+  --exw-warn-bg: #451a03;
+  --exw-ok-bg: #052e16;
+}
+
+.exam-writing-empty {
+  margin: auto;
+  color: var(--exw-muted);
+  font-size: 14px;
+}
+
+.exam-writing-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exam-writing-navbtn {
+  border: 1px solid var(--exw-border);
+  border-radius: 8px;
+  background: var(--exw-surface);
+  color: var(--exw-fg);
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.exam-writing-navbtn[data-active='true'] {
+  border-color: var(--exw-accent);
+  color: var(--exw-accent);
+  font-weight: 600;
+}
+
+.exam-writing-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, 5fr) minmax(300px, 6fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.exam-writing-left,
+.exam-writing-right {
+  min-width: 0;
+  min-height: 0;
+  background: var(--exw-surface);
+  border: 1px solid var(--exw-border-soft);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.exam-writing-kicker {
+  color: var(--exw-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.exam-writing-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.exam-writing-hint {
+  margin: 0;
+  color: var(--exw-muted);
+  font-size: 12px;
+}
+
+.exam-writing-prompt {
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.exam-writing-figure {
+  margin: 8px 0 0;
+  border: 1px solid var(--exw-border-soft);
+  border-radius: 10px;
+  background: var(--exw-raised);
+  padding: 8px;
+}
+
+.exam-writing-figure-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.exam-writing-zoom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.exam-writing-zoom button {
+  border: 1px solid var(--exw-border);
+  border-radius: 6px;
+  background: var(--exw-surface);
+  color: var(--exw-fg);
+  min-width: 26px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.exam-writing-zoom button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.exam-writing-zoom span {
+  color: var(--exw-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-writing-figure-view {
+  margin-top: 8px;
+  max-height: 340px;
+  overflow: auto;
+  background: var(--exw-surface);
+  border-radius: 8px;
+}
+
+.exam-writing-figure-canvas svg {
+  display: block;
+  max-width: none;
+  height: auto;
+}
+
+.exam-writing-figure-canvas img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.exam-writing-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.exam-writing-count {
+  font-weight: 600;
+  color: var(--exw-muted);
+}
+
+.exam-writing-count[data-met='true'] {
+  color: var(--exw-ok);
+}
+
+.exam-writing-badge {
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  border: 1px solid var(--exw-border);
+  color: var(--exw-muted);
+}
+
+.exam-writing-badge[data-tone='ok'] {
+  color: var(--exw-ok);
+  background: var(--exw-ok-bg);
+  border-color: transparent;
+}
+
+.exam-writing-badge[data-tone='warn'] {
+  color: var(--exw-warn);
+  background: var(--exw-warn-bg);
+  border-color: transparent;
+}
+
+.exam-writing-copy {
+  margin-left: auto;
+  border: 1px solid var(--exw-border);
+  border-radius: 8px;
+  background: var(--exw-surface);
+  color: var(--exw-fg);
+  font-size: 12px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.exam-writing-textarea {
+  flex: 1;
+  min-height: 220px;
+  resize: none;
+  border: 1px solid var(--exw-border);
+  border-radius: 10px;
+  background: var(--exw-raised);
+  color: var(--exw-fg);
+  padding: 12px;
+  font-size: 15px;
+  line-height: 1.7;
+  font-family: inherit;
+}
+
+.exam-writing-textarea:focus-visible {
+  outline: 2px solid var(--exw-accent);
+  outline-offset: 1px;
+}
+
+.exam-writing-textarea[readonly] {
+  opacity: 0.7;
+}
+
+@media (max-width: 900px) {
+  .exam-writing-split {
+    grid-template-columns: 1fr;
+  }
+
+  .exam-writing-textarea {
+    min-height: 180px;
+  }
+}

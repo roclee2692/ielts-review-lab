@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ACCENTS, accentLabel, diffText, isCorrectAnswer, wordBudgetMs } from './core.js'
 import { PAIRS, SENTENCES } from './data.js'
-import { confusionCounts } from './uiHelpers.js'
+import { confusionCounts, discoverConfusablePairs } from './uiHelpers.js'
 
 // ── 句子填空 ────────────────────────────────────────────────────────────────
 
@@ -71,6 +71,7 @@ function SentenceCard({ lab, sentence, index }) {
     setUsedSlow(true)
     setPhase('slow')
     const token = lab.playOne(sentence.text, {
+      word: sentence.text,
       accent: 'en-GB',
       rate: 0.62,
       onEnd: () => {
@@ -96,6 +97,7 @@ function SentenceCard({ lab, sentence, index }) {
     setInputs(sentence.blanks.map(() => ''))
     setPhase('playing')
     const token = lab.playOne(sentence.text, {
+      word: sentence.text,
       accent: 'en-GB',
       rate: 1,
       onEnd: () => {
@@ -293,7 +295,7 @@ export function SentencePanel({ lab }) {
         ))}
       </div>
       <p className="dlab-fineprint">
-        句音来自系统本地合成音（synthetic），只作训练模拟句，不代表拥有真题或词典录音的分发权。
+        句音优先使用离线神经语音包里的合成句音（synthetic，与单词听写同一套声线），缺失时回退系统本地合成音；只作训练模拟句，不代表拥有真题或词典录音的分发权。
         本题库没有可用的合法真题句音，因此不冒充真题原音；没有句音的位置明确标为「句音缺口」。
       </p>
     </section>
@@ -509,6 +511,8 @@ function PairCard({ lab, pair, evidence }) {
 export function PairPanel({ lab }) {
   const counts = confusionCounts(lab.state)
   const pairLog = lab.state.pairLog || []
+  const staticIds = new Set(PAIRS.map(pair => pair.id))
+  const discovered = discoverConfusablePairs(lab.state).filter(pair => !staticIds.has(pair.id))
   return (
     <section className="pairs" aria-label="相近词与细微辨音">
       <div className="ctx-intro">
@@ -526,6 +530,15 @@ export function PairPanel({ lab }) {
           <small>已记录 {pairLog.length} 次辨音练习；未完成人工盲听验收前不改默认声音。</small>
         </aside>
       </div>
+      {discovered.length > 0 && (
+        <div className="pair-auto" aria-label="根据你的错题自动发现">
+          <h3 className="pair-auto-title">根据你的错题自动发现 <small>{discovered.length} 对</small></h3>
+          <p className="dlab-lead">来自你真实写错的词：把听成另一个词的对子（权重更高）和拼写只差一两个字母、且都曾拼错的词放在一起。只作练习建议，不改变正式复习计划。</p>
+          <div className="pair-list">
+            {discovered.map(pair => <PairCard key={pair.id} lab={lab} pair={pair} evidence={pair.evidence} />)}
+          </div>
+        </div>
+      )}
       <div className="pair-list">
         {PAIRS.map(pair => {
           const n = (counts[pair.a]?.[pair.b] || 0) + (counts[pair.b]?.[pair.a] || 0)

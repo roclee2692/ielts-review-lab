@@ -1,23 +1,23 @@
-import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { useIelts } from '../context/IeltsContext.jsx'
+import { useIelts, useReviewQueue } from '../context/IeltsContext.jsx'
 import { getWritingLadder } from '../core/index.js'
 import { buildWeaknessProfile } from '../domain/review.js'
 import { loadReviewSummaries, loadSpeakingHistory, loadWritingProgress } from '../storage.js'
-import { buildReviewQueue } from '../domain/spacedRepetition.js'
 import { Badge, EmptyState, Notice, PageHeader, Panel, SectionTitle, StatTile } from '../components/ui.jsx'
 
 const MODULE_LABEL = { reading: '阅读', listening: '听力' }
+const KIND_LABEL = { mistake: '错题', replacement: '替换', vocab: '词块', reading: '阅读词', grammar: '语法', writing: '句子' }
+const KIND_TONE = { mistake: 'danger', replacement: 'accent', vocab: 'info', reading: 'success', grammar: 'warning', writing: 'accent' }
 
 export default function DashboardPage() {
-  const { records, settings, replacements, vocabState, reviewSchedule } = useIelts()
+  const { records, settings } = useIelts()
+  const todayQueue = useReviewQueue()
   const reviews = loadReviewSummaries()
   const writing = loadWritingProgress()
   const speaking = loadSpeakingHistory()
   const profile = buildWeaknessProfile(records)
   const ladder = getWritingLadder()
   const lastSpeaking = speaking[0]
-  const todayQueue = useMemo(() => buildReviewQueue({ records, replacements, vocabulary: vocabState, schedule: reviewSchedule }), [records, replacements, vocabState, reviewSchedule])
 
   return (
     <div className="space-y-6">
@@ -37,7 +37,7 @@ export default function DashboardPage() {
         <StatTile label="错题记录" value={profile.total} tone="danger" hint="可筛选、可复练" />
         <StatTile label="写作节点" value={`${writing.completed.length}/${ladder.length}`} tone="info" hint="拿到反馈后才解锁下一步" />
         <StatTile label="目标分" value={settings.targetBand} tone="success" hint={`严格度：${settings.strictness === 'gentle' ? '温和' : settings.strictness === 'strict' ? '严格' : '标准'}`} />
-        <StatTile label="今日复习" value={todayQueue.totalDue} tone={todayQueue.totalDue ? 'danger' : 'success'} hint={`错题 ${todayQueue.counts.mistake} · 替换 ${todayQueue.counts.replacement} · 词块 ${todayQueue.counts.vocab}`} />
+        <StatTile label="今日复习" value={todayQueue.totalDue} tone={todayQueue.totalDue ? 'danger' : 'success'} hint={`错题 ${todayQueue.counts.mistake} · 替换 ${todayQueue.counts.replacement} · 词汇 ${todayQueue.counts.vocab + todayQueue.counts.reading} · 句练 ${todayQueue.counts.grammar + todayQueue.counts.writing}`} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1.25fr_.75fr]">
@@ -70,8 +70,8 @@ export default function DashboardPage() {
           ) : (
             <div className="space-y-3">
               <div className="rounded-xl border border-danger/25 bg-danger/10 p-3">
-                <p className="text-[10px] font-semibold text-fg-faint">当前最集中错因</p>
-                <p className="mt-1 text-sm font-bold text-fg">{profile.topCause || '尚未归类'}</p>
+                <p className="text-[10px] font-semibold text-fg-faint">当前最集中错因（本人确认）</p>
+                <p className="mt-1 text-sm font-bold text-fg">{profile.topCause || '证据不足 · 暂无本人确认错因'}</p>
               </div>
               {profile.byCause.slice(0, 4).map(([cause, count]) => (
                 <div key={cause}>
@@ -88,7 +88,7 @@ export default function DashboardPage() {
         <Panel>
           <SectionTitle title="今天该复习" hint={`${todayQueue.totalDue} 项到期`} />
           {todayQueue.totalDue === 0 ? <p className="text-xs leading-6 text-fg-muted">今天没有到期项。新收藏的词块、替换或新错题会自动进入今天队列。</p> : (
-            <div className="space-y-2">{todayQueue.due.slice(0, 3).map(item => <div key={item.key} className="rounded-lg bg-surface px-2.5 py-2 text-xs"><Badge tone={item.kind === 'mistake' ? 'danger' : item.kind === 'replacement' ? 'accent' : 'info'}>{item.kind === 'mistake' ? '错题' : item.kind === 'replacement' ? '替换' : '词块'}</Badge><p className="mt-1 truncate text-fg-muted">{item.title}</p></div>)}</div>
+            <div className="space-y-2">{todayQueue.due.slice(0, 3).map(item => <div key={item.key} className="rounded-lg bg-surface px-2.5 py-2 text-xs"><Badge tone={KIND_TONE[item.kind] || 'info'}>{KIND_LABEL[item.kind] || item.kind}</Badge><p className="mt-1 truncate text-fg-muted">{item.title}</p></div>)}</div>
           )}
           <Link to="/ielts/review" className="btn-primary mt-3 inline-flex text-xs">开始今日复习</Link>
         </Panel>

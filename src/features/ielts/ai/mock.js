@@ -146,6 +146,50 @@ function mockQuestions(vars) {
   }
 }
 
+function mockSentenceFeedback(vars = {}) {
+  const answer = String(vars.answer || '').slice(0, 300)
+  const reference = String(vars.reference || '').slice(0, 300)
+  const isGrammar = vars.mode === 'grammar'
+  return {
+    focus: isGrammar ? `语法点：${vars.itemType || '规则'}` : '句子结构与要点覆盖',
+    strengths: [answer ? `已提交作答：${answer.slice(0, 60)}` : '已开始独立作答', '参考表达已给出，可对照重写'],
+    issues: [{
+      original: answer || '（未作答）',
+      revision: reference || '（配置模型后给出修改）',
+      reason: '模拟反馈：配置模型后会结合你的原句指出一处最值得改的问题及原因。',
+    }],
+    revision: reference || '（配置模型后给出更自然的版本）',
+    expressions: isGrammar ? ['先找主谓，再查连接词', '注意时态与主谓一致'] : ['对照参考表达重写', '优先保留原意再升级句式'],
+    nextStep: isGrammar ? '看完规则后，把同类题再判断一次。' : '对照参考表达，用自己的话重写一遍并保存。',
+    disclaimer: '模拟反馈（未调用模型），仅用于演示流程，不是评分。',
+  }
+}
+
+function mockWritingSemantic(vars = {}) {
+  const answer = String(vars.answer || '').slice(0, 300)
+  return {
+    extractedClaims: [],
+    semanticConsistency: 'uncertain',
+    grammarIssues: [],
+    correction: answer || '（配置模型 API 后给出针对性最小修改）',
+    explanation: '模拟评估（未调用真实模型）：不会自动判定语义一致，也不会自动移除薄弱项。配置自己的模型 API 后可提取结构化声明并交由本地数学程序核验。',
+    confidence: 0,
+  }
+}
+
+function mockMnemonic(vars = {}) {
+  const word = String(vars.word || '').slice(0, 60)
+  const middle = Math.max(1, Math.ceil(word.length / 2))
+  const wrong = String(vars.wrong || '').slice(0, 60)
+  return {
+    breakdown: word.length > 3 ? [word.slice(0, middle), word.slice(middle)] : [word],
+    mnemonic: `模拟助记：把 ${word} 拆成 ${word.slice(0, middle)} + ${word.slice(middle)}，${wrong ? `并与你的拼写 ${wrong} 对比差异。` : '再联想它的中文意思。'}`,
+    similar: wrong ? [wrong] : [],
+    example: `This short example uses the word ${word} in context.`,
+    note: '模拟反馈：配置模型后会给出词根词缀或音节拆分、易混词对比与短例句。',
+  }
+}
+
 function mockTranslation(vars = {}) {
   if (vars.mode === 'feedback') {
     return {
@@ -181,6 +225,9 @@ export function buildMockOutput(templateId, variables) {
   } else if (templateId === 'ielts.writing.feedback') data = mockWriting(variables)
   else if (templateId === 'ielts.speaking.feedback') data = mockSpeaking(variables)
   else if (templateId === 'ielts.writing.translation') data = mockTranslation(variables)
+  else if (templateId === 'ielts.sentence.feedback') data = mockSentenceFeedback(variables)
+  else if (templateId === 'ielts.writing.semantic') data = mockWritingSemantic(variables)
+  else if (templateId === 'ielts.spelling.mnemonic') data = mockMnemonic(variables)
   else if (templateId === 'ielts.speaking.questions') data = mockQuestions(variables)
   else data = {}
 

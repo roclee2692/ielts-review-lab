@@ -2,11 +2,21 @@ import Cocoa
 import WebKit
 
 @MainActor
-final class Lab: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
+final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
     var window: NSWindow!
+    private var bridge: BankBridge?
+    var draftPhase = 0
     let smoke = CommandLine.arguments.contains("--smoke-test")
+    // 整卷模考 + 听写限时快捷键的静默验收脚本；--continuous-smoke 为别名。
+    let fullExamSmoke = CommandLine.arguments.contains("--full-exam-smoke") || CommandLine.arguments.contains("--continuous-smoke")
     let root = Bundle.main.resourceURL!.appendingPathComponent("web")
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 静默冒烟进程无可见窗口，App Nap 会挂起整个进程使 JS 定时器停摆
+        // （实测仅 0.4s CPU/2min，inactiveSchedulingPolicy=.none 不够）；
+        // 仅测试进程内生效，不影响系统行为。
+        if smoke || fullExamSmoke {
+            ProcessInfo.processInfo.beginActivity(options:[.userInitiated], reason:"IELTS continuous smoke test")
+        }
         let main = NSMenu()
         let app = NSMenu()
         main.addItem(withTitle: "Lab", action: nil, keyEquivalent: "").submenu = app
@@ -21,16 +31,17 @@ final class Lab: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDele
         view.addItem(withTitle:"全屏",action:#selector(NSWindow.toggleFullScreen(_:)),keyEquivalent:"f").keyEquivalentModifierMask = [.control,.command]
         NSApp.mainMenu = main
         let config = WKWebViewConfiguration()
-        if smoke {
+        if smoke || fullExamSmoke {
             config.websiteDataStore = .nonPersistent()
-            if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
         }
-        config.mediaTypesRequiringUserActionForPlayback = smoke ? [] : .all
+        if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
+        config.mediaTypesRequiringUserActionForPlayback = .video
         do {
-            let bridge=try BankBridge(resources:Bundle.main.resourceURL!,smoke:smoke)
-            config.userContentController.addScriptMessageHandler(bridge,contentWorld:.page,name:"bank")
+            let bankBridge=try BankBridge(resources:Bundle.main.resourceURL!,smoke: smoke || fullExamSmoke)
+            bridge=bankBridge
+            config.userContentController.addScriptMessageHandler(bankBridge,contentWorld:.page,name:"bank")
         } catch {
-            if !smoke { NSAlert(error:error).runModal() }
+            if !(smoke || fullExamSmoke) || CommandLine.arguments.contains("--lab-live") { NSAlert(error:error).runModal() }
             print("Bank initialization failed:",error);exit(8)
         }
         let web = WKWebView(frame:.zero, configuration:config)
@@ -40,19 +51,54 @@ final class Lab: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDele
         window.minSize = NSSize(width:1000,height:620)
         window.title = "IELTS Review Lab"
         window.contentView = web
+        window.delegate = self
         window.center()
-        if !smoke {
+        bridge?.attach(window:window,webView:web)
+        if !(smoke || fullExamSmoke) || CommandLine.arguments.contains("--lab-live") || CommandLine.arguments.contains("--voice-live") || CommandLine.arguments.contains("--learning-live") {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps:true)
         }
         let page = root.appendingPathComponent("index.html")
         web.loadFileURL(page,allowingReadAccessTo:root)
-        if smoke { DispatchQueue.main.asyncAfter(deadline:.now()+45){ print("Smoke timeout", web.title ?? "no page"); exit(2) } }
+        if smoke || fullExamSmoke { DispatchQueue.main.asyncAfter(deadline:.now()+140){ print("Smoke timeout", web.title ?? "no page"); exit(2) } }
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {!sender.windows.contains { $0 is NSPanel && $0.isVisible }}
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if bridge?.hasActiveExamSession == true {
+            sender.orderOut(nil)
+            return false
+        }
+        return true
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            bridge?.showMainWindow()
+        }
+        return true
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {
+        if bridge?.hasActiveExamSession == true { return false }
+        return !sender.windows.contains { $0 is NSPanel && $0.isVisible }
+    }
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
-        guard smoke else {return}
-        web.callAsyncJavaScript(Self.testScript, arguments:[:], in:nil,in:.page) { result in
+        guard smoke || fullExamSmoke else {return}
+        if CommandLine.arguments.contains("--draft-recovery") {
+            let script = draftPhase == 0 ? Self.draftWriteScript : Self.draftVerifyScript
+            web.callAsyncJavaScript(script, arguments:[:], in:nil,in:.page) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let value):
+                    if self.draftPhase == 0 {
+                        self.draftPhase = 1
+                        web.reload()
+                    } else {
+                        print("Native smoke:",value);exit(0)
+                    }
+                case .failure(let error): print("Smoke failed:",error);exit(4)
+                }
+            }
+            return
+        }
+        web.callAsyncJavaScript(fullExamSmoke ? Self.fullExamSmokeScript : Self.testScript, arguments:[:], in:nil,in:.page) { result in
             switch result {
             case .success(let value): print("Native smoke:",value);exit(0)
             case .failure(let error): print("Smoke failed:",error);exit(4)
@@ -78,6 +124,7 @@ final class Lab: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDele
         panel.beginSheetModal(for:window){result in completionHandler(result == .OK ? panel.urls : nil)}
     }
     func webView(_ web:WKWebView, runJavaScriptConfirmPanelWithMessage message:String, initiatedByFrame frame:WKFrameInfo, completionHandler:@escaping (Bool)->Void) {
+        guard !(smoke || fullExamSmoke) else { completionHandler(true);return }
         let alert=NSAlert()
         alert.messageText=message
         alert.addButton(withTitle:"确定")
@@ -85,6 +132,7 @@ final class Lab: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDele
         alert.beginSheetModal(for:window){completionHandler($0 == .alertFirstButtonReturn)}
     }
     func webView(_ web:WKWebView, runJavaScriptAlertPanelWithMessage message:String, initiatedByFrame frame:WKFrameInfo, completionHandler:@escaping ()->Void) {
+        guard !(smoke || fullExamSmoke) else { completionHandler();return }
         let alert=NSAlert()
         alert.messageText=message
         alert.beginSheetModal(for:window){_ in completionHandler()}
@@ -93,7 +141,7 @@ final class Lab: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDele
 MainActor.assumeIsolated {
     let delegate = Lab()
     let app = NSApplication.shared
-    app.setActivationPolicy(delegate.smoke ? .accessory : .regular)
+    app.setActivationPolicy((delegate.smoke || delegate.fullExamSmoke) ? .accessory : .regular)
     app.delegate=delegate
     withExtendedLifetime(delegate) {app.run()}
 }

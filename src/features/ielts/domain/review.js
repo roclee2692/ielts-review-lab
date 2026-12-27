@@ -2,6 +2,27 @@ import { causeFromErrors } from '../data/causes.js'
 import { judgeAnswer } from '../core/index.js'
 import { normalizeQuestionForJudge } from './parse.js'
 
+// 这些占位值不是错因；即使被点过“确认”，也不能进入个人错因统计。
+export const NON_CAUSES = new Set(['', '待归类', '不知道', '未确认', '待复习'])
+
+// 有争议/已撤回/跳过的记录不算本人确认，也不能当“未复发”的干净证据。
+const DISPUTED_STATUS = new Set(['disputed', 'withdrawn', 'skipped'])
+
+/** @param {object} record */
+export function isDisputedEvidence(record) {
+  const flag = value => DISPUTED_STATUS.has(String(value || '').trim().toLowerCase())
+  return record?.disputed === true
+    || record?.metadata?.disputed === true
+    || flag(record?.status)
+    || flag(record?.metadata?.status)
+}
+
+/** 只有本人确认过、且错因具体时，才作为个人错因证据。@param {object} record */
+export function isConfirmedCause(record) {
+  return record?.domain === 'ielts' && record.causeSource === 'user' && !NON_CAUSES.has(String(record.errorCause || '').trim())
+}
+
+
 /** @param {object[]} questions @param {Record<string,string>} userAnswers */
 export function evaluateQuestions(questions, userAnswers = {}) {
   return questions.map(question => {
@@ -106,11 +127,12 @@ export function mistakeFromResult(review, result, explanation) {
 
 /** @param {object[]} records */
 export function buildWeaknessProfile(records = []) {
+  const ieltsRecords = records.filter(item => item.domain === 'ielts')
   const byCause = {}
   const byType = {}
   const byDate = {}
   const synonyms = {}
-  for (const record of records.filter(item => item.domain === 'ielts')) {
+  for (const record of ieltsRecords) {
     const cause = record.errorCause || '待归类'
     byCause[cause] = (byCause[cause] || 0) + 1
     byType[record.type || 'unknown'] = (byType[record.type || 'unknown'] || 0) + 1
@@ -122,14 +144,22 @@ export function buildWeaknessProfile(records = []) {
       synonyms[label] = (synonyms[label] || 0) + 1
     }
   }
+  const confirmed = ieltsRecords.filter(isConfirmedCause)
+  const byCauseConfirmed = {}
+  for (const record of confirmed) {
+    byCauseConfirmed[record.errorCause] = (byCauseConfirmed[record.errorCause] || 0) + 1
+  }
   const sortCounts = object => Object.entries(object).sort((a, b) => b[1] - a[1])
   return {
-    total: records.filter(item => item.domain === 'ielts').length,
+    total: ieltsRecords.length,
     byCause: sortCounts(byCause),
     byType: sortCounts(byType),
     // “待归类”不是错因，不能当成最集中的问题。
-    topCause: sortCounts(byCause).find(([cause]) => cause !== '待归类')?.[0] || '',
     unclassified: byCause['待归类'] || 0,
+    // 个人错因结论只用本人确认的记录；AI 建议、规则判定和标签只是候选。
+    confirmedTotal: confirmed.length,
+    confirmedByCause: sortCounts(byCauseConfirmed),
+    topCause: sortCounts(byCauseConfirmed).find(([cause]) => !NON_CAUSES.has(cause))?.[0] || '',
     topType: sortCounts(byType)[0]?.[0] || '',
     byDate,
     repeatedSynonyms: sortCounts(synonyms).filter(([, count]) => count > 1),

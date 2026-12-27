@@ -1,0 +1,36 @@
+{
+  "generatedAt": "2026-12-18T14:25:29.157Z",
+  "ecdict": {
+    "rows": 770611,
+    "ieltsTagged": 4972,
+    "ieltsSimpleLowercase": 4972,
+    "inflectedDropped": 182,
+    "kept": 4790
+  },
+  "awl": {
+    "total": 570,
+    "addedBeyondEcdict": 134,
+    "missingInEcdict": 1
+  },
+  "atlas": {
+    "total": 7298,
+    "addedBeyondBase": 2528,
+    "levels": "B1+"
+  },
+  "total": 7452,
+  "withAtlas": 6191,
+  "withExamples": 7238,
+  "withCollocations": 6249,
+  "withSynonyms": 6509,
+  "withWordFamily": 4835,
+  "withIpa": 7452,
+  "ipaFromIpaDict": 1242,
+  "wordNetGloss": 1131,
+  "wordNetSynonyms": 3045,
+  "tatoebaExamples": 989,
+  "authoredExtras": 58,
+  "overlapListening": 917,
+  "duplicateHeadwords": 0,
+  "roots": 611,
+  "rootsWithBankExamples": 493
+}

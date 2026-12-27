@@ -1,0 +1,175 @@
+/* Reading word bank (阅读词库) and roots panel. Uses theme variables only. */
+
+.rb-ipa {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.rb-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rb-icon:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.rb-icon[aria-pressed="true"] {
+  color: var(--yellow);
+  border-color: color-mix(in srgb, var(--yellow) 55%, transparent);
+  background: var(--yellow-soft);
+}
+
+.rb-icon:focus-visible,
+.rb-mark:focus-visible,
+.rb-chip-hit:focus-visible,
+.rb-link:focus-visible,
+.rb-hidden:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.rb-mark {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.rb-mark:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.rb-mark[aria-pressed="true"][data-level="known"] {
+  border-color: color-mix(in srgb, var(--green) 60%, transparent);
+  color: var(--green);
+  background: var(--green-soft);
+}
+
+.rb-mark[aria-pressed="true"][data-level="fuzzy"] {
+  border-color: color-mix(in srgb, var(--yellow) 60%, transparent);
+  color: var(--yellow);
+  background: var(--yellow-soft);
+}
+
+.rb-mark[aria-pressed="true"][data-level="new"] {
+  border-color: color-mix(in srgb, var(--red) 60%, transparent);
+  color: var(--red);
+  background: var(--red-soft);
+}
+
+.rb-card[data-mark="known"] { border-color: color-mix(in srgb, var(--green) 32%, var(--border)); }
+.rb-card[data-mark="fuzzy"] { border-color: color-mix(in srgb, var(--yellow) 36%, var(--border)); }
+.rb-card[data-mark="new"] { border-color: color-mix(in srgb, var(--red) 36%, var(--border)); }
+
+.rb-hidden {
+  background: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--border) 45%, transparent) 8px 9px);
+  cursor: pointer;
+}
+
+.rb-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 2px 7px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.rb-chip small {
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
+.rb-chip-hit {
+  cursor: pointer;
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.rb-chip-hit:hover { background: var(--accent-soft); }
+
+.rb-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.rb-link:hover { text-decoration: underline; }
+
+.rb-more > summary { list-style: none; }
+.rb-more > summary::-webkit-details-marker { display: none; }
+.rb-more > summary::before { content: "▸ "; }
+.rb-more[open] > summary::before { content: "▾ "; }
+
+.rb-quiz:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.rb-rec { border-left: 3px solid var(--accent-border); }
+.rb-rec[data-tone="warning"] { border-left-color: color-mix(in srgb, var(--yellow) 70%, transparent); }
+.rb-rec[data-tone="info"] { border-left-color: color-mix(in srgb, var(--blue) 70%, transparent); }
+.rb-rec[data-tone="accent"] { border-left-color: var(--accent-border); }
+
+.rb-queue-pill {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-tertiary);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 10px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.rb-queue-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.rb-queue-pill[data-active="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.rb-queue-pill[data-paused="true"] {
+  border-style: dashed;
+  color: var(--text-tertiary);
+}
+
+.rb-highlight {
+  background: var(--yellow-soft);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 700;
+}
+
+.rb-card {
+  transition: border-color 0.15s ease;
+}

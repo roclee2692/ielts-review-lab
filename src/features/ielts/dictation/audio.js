@@ -1,5 +1,6 @@
 // Local speech synthesis only. No network, no keys, no recording upload.
 // Every utterance carries a token; stale callbacks are ignored by the caller.
+import { offlineBridge, playOffline, probeOffline } from './offline.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export const ACCENT_ORDER = ['en-US', 'en-GB', 'en-AU']
@@ -57,13 +58,18 @@ export function pickVoice(voices, { accent = 'en-US', offset = 0, voiceName = ''
 export function useSpeech() {
   const supported = speechSupported()
   const [voices, setVoices] = useState(() => (supported ? listVoices() : []))
+  const clip = useRef(null)
+  const [source, setSource] = useState('')
+  const [offline, setOffline] = useState({ checked: false, ready: false, words: 0, clips: 0 })
   const tokenRef = useRef(0)
   const retryRef = useRef(null)
+  const wakeRef = useRef(null)
 
   useEffect(() => {
     if (!supported) return undefined
     const load = () => {
       const next = listVoices()
+      wakeRef.current?.()
       setVoices(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
     }
     load()
@@ -72,12 +78,24 @@ export function useSpeech() {
     // Some browsers only populate voices after the first tick or first speak.
     const timers = [setTimeout(load, 250), setTimeout(load, 1200)]
     return () => {
+      clip.current?.()
+      wakeRef.current = null
+      clearTimeout(retryRef.current)
       synth.removeEventListener?.('voiceschanged', load)
       timers.forEach(clearTimeout)
+      try { synth.cancel?.() } catch { /* ignore unmount cancel error */ }
     }
   }, [supported])
 
+  useEffect(() => {
+    let alive = true
+    probeOffline().then(info => { if (alive) setOffline(info) })
+    return () => { alive = false }
+  }, [])
+
   const cancel = useCallback(() => {
+    wakeRef.current = null
+    clip.current?.()
     tokenRef.current += 1
     if (retryRef.current) {
       clearTimeout(retryRef.current)
@@ -95,73 +113,83 @@ export function useSpeech() {
    * latest utterance and never for canceled/interrupted ones.
    */
   const speak = useCallback((text, opts = {}) => {
+    clip.current?.()
     const token = ++tokenRef.current
     const { accent = 'en-US', offset = 0, voiceName = '', rate = 1, onStart, onEnd, onError } = opts
     if (!supported) {
       onError?.('unsupported', token)
       return token
     }
-    let voice = pickVoice(listVoices(), { accent, offset, voiceName })
-    let utterance
-    try {
-      utterance = new SpeechSynthesisUtterance(String(text))
-    } catch {
-      onError?.('unsupported', token)
-      return token
-    }
-    if (!voice) {
-      // Chrome may populate getVoices() shortly after load. Retry once before
-      // declaring the accent missing, then report clearly instead of faking it.
-      if (retryRef.current) clearTimeout(retryRef.current)
-      retryRef.current = setTimeout(() => {
-        retryRef.current = null
+    clearTimeout(retryRef.current)
+    retryRef.current = null
+    wakeRef.current = null
+    const play = voice => {
+      if (tokenRef.current !== token) return
+      if (!voice) return onError?.('missing-voice', token)
+      let utterance
+      try {
+        utterance = new SpeechSynthesisUtterance(String(text))
+      } catch {
+        return onError?.('unsupported', token)
+      }
+      utterance.voice = voice
+      utterance.lang = voice.lang || accent
+      utterance.rate = rate
+      let done = false
+      utterance.onstart = () => {
         if (tokenRef.current !== token) return
-        const later = pickVoice(listVoices(), { accent, offset, voiceName })
-        if (!later) {
-          onError?.('missing-voice', token)
-          return
-        }
-        try {
-          utterance.voice = later
-          utterance.lang = later.lang || accent
-          utterance.rate = rate
-          window.speechSynthesis.speak(utterance)
-        } catch {
-          onError?.('speak-failed', token)
-        }
-      }, 220)
-      return token
+        onStart?.(token)
+      }
+      utterance.onend = () => {
+        if (done) return
+        done = true
+        if (tokenRef.current !== token) return
+        onEnd?.(token)
+      }
+      utterance.onerror = event => {
+        if (done) return
+        done = true
+        if (tokenRef.current !== token) return
+        const reason = event?.error || 'speech-error'
+        if (reason === 'canceled' || reason === 'interrupted') return
+        onError?.(reason, token)
+      }
+      try {
+        window.speechSynthesis.cancel()
+        window.speechSynthesis.speak(utterance)
+      } catch {
+        onError?.('speak-failed', token)
+      }
     }
-    utterance.voice = voice
-    utterance.lang = voice.lang || accent
-    utterance.rate = rate
-    let done = false
-    utterance.onstart = () => {
+    const resolveVoice = () => pickVoice(listVoices(), { accent, offset, voiceName })
+    const deadline = Date.now() + 5000
+    const attempt = () => {
       if (tokenRef.current !== token) return
+      clearTimeout(retryRef.current)
+      const voice = resolveVoice()
+      if (voice || Date.now() >= deadline) {
+        wakeRef.current = null
+        retryRef.current = null
+        play(voice)
+      } else {
+        wakeRef.current = attempt
+        retryRef.current = setTimeout(attempt, 220)
+      }
+    }
+    const system = (fallback = false) => {
+      setSource(fallback ? '系统语音（离线缺失回退）' : '系统语音')
+      attempt()
+    }
+    // Voice retests (offset / explicit voice) always use system voices; normal
+    // playback prefers the offline pack and says so when it has to fall back.
+    if (offset || voiceName || !offlineBridge()) system()
+    else if (offline.checked && !offline.ready) system(true)
+    else clip.current = playOffline(opts.word || text, accent, rate, () => {
+      setSource('离线 · ' + accent)
       onStart?.(token)
-    }
-    utterance.onend = () => {
-      if (done) return
-      done = true
-      if (tokenRef.current !== token) return
-      onEnd?.(token)
-    }
-    utterance.onerror = event => {
-      if (done) return
-      done = true
-      if (tokenRef.current !== token) return
-      const reason = event?.error || 'speech-error'
-      if (reason === 'canceled' || reason === 'interrupted') return
-      onError?.(reason, token)
-    }
-    try {
-      window.speechSynthesis.cancel()
-      window.speechSynthesis.speak(utterance)
-    } catch {
-      onError?.('speak-failed', token)
-    }
+    }, () => onEnd?.(token), () => system(true), () => onError?.('audio-error', token))
     return token
-  }, [supported])
+  }, [supported, offline.checked, offline.ready])
 
-  return { supported, voices, speak, cancel }
+  return { supported, voices, speak, cancel, source, offline }
 }

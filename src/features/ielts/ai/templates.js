@@ -169,6 +169,57 @@ const speakingFeedbackSchema = responseSchema({
   pronunciationNote: stringSchema(300),
 })
 
+const sentenceFeedbackSchema = responseSchema({
+  focus: stringSchema(300),
+  strengths: stringArraySchema(2, 300),
+  issues: {
+    type: 'array', maxItems: 2,
+    items: responseSchema({
+      original: stringSchema(400), revision: stringSchema(400), reason: stringSchema(400),
+    }),
+  },
+  revision: stringSchema(600),
+  expressions: stringArraySchema(2, 200),
+  nextStep: stringSchema(300),
+  disclaimer: stringSchema(300),
+})
+
+const writingSemanticSchema = responseSchema({
+  extractedClaims: {
+    type: 'array',
+    maxItems: 12,
+    items: responseSchema({
+      subject: stringSchema(160),
+      value: stringSchema(80),
+      unit: stringSchema(40),
+      timeframe: stringSchema(80),
+      comparison: stringSchema(80),
+      direction: { type: 'string', enum: ['up', 'down', 'flat', 'none'] },
+    }),
+  },
+  semanticConsistency: { type: 'string', enum: ['consistent', 'contradictory', 'partial', 'uncertain'] },
+  grammarIssues: {
+    type: 'array',
+    maxItems: 5,
+    items: responseSchema({
+      original: stringSchema(300),
+      revision: stringSchema(300),
+      reason: stringSchema(300),
+    }),
+  },
+  correction: stringSchema(600),
+  explanation: stringSchema(800),
+  confidence: { type: 'number' },
+})
+
+const spellingMnemonicSchema = responseSchema({
+  breakdown: stringArraySchema(5, 120),
+  mnemonic: stringSchema(600),
+  similar: stringArraySchema(4, 120),
+  example: stringSchema(300),
+  note: stringSchema(300),
+})
+
 function json(value) {
   return JSON.stringify(value, null, 2)
 }
@@ -342,6 +393,65 @@ export const TEMPLATES = {
       return baseMessages(
         '你是雅思口语话题教练。只输出 JSON；题目必须原创，Part 3 必须承接 Part 2 话题。',
         `本季话题：${vars.topic}\n用户导入清单：\n${json(vars.customTopics || [])}\n当前 Part：${vars.part}\n输出 part1, part2, part2Cues, part3。`,
+      )
+    },
+  },
+  'ielts.sentence.feedback': {
+    id: 'ielts.sentence.feedback',
+    version: '1.0.0',
+    purpose: '针对语法题与写作句子练习给少而准的反馈：先肯定已做到的要点，最多指出两处最值得改的问题，给一个更自然的版本与可迁移表达，不整篇代写。',
+    variables: ['mode', 'itemType', 'task', 'prompt', 'source', 'answer', 'reference', 'checks', 'strictness'],
+    outputSchema: sentenceFeedbackSchema,
+    constraints: [
+      '只评价用户这一句或这一小段句子练习，不整篇代写，不输出完整范文。',
+      '最多指出两处最值得改的问题；先肯定已做到的要点，再给最小改动。',
+      '参考答案只用于对照，不要求用户逐字一致；开放写作不得用字符串相等判错。',
+      '语法题用中文解释规则，不得编造题目以外的“标准答案”。',
+      '不给出官方分数；任何评价都只是练习建议。',
+    ],
+    buildMessages(vars) {
+      return baseMessages(
+        `你是雅思语法与写作句子教练。${this.constraints.join(' ')} 反馈严格度：${vars.strictness || 'standard'}。只输出 JSON。`,
+        `练习类型：${vars.mode === 'grammar' ? '语法题' : '写作句子'}（${vars.itemType || '未标注'}）${vars.task ? `，${vars.task}` : ''}\n题目/指令：${vars.prompt || ''}\n原句或中文提示：${vars.source || '（无）'}\n用户作答：${vars.answer || '（空）'}\n参考答案/参考表达：${vars.reference || '（无）'}\n离线要点检查：${vars.checks || '（无）'}\n\n请输出 focus, strengths, issues(original, revision, reason), revision, expressions, nextStep, disclaimer。`,
+      )
+    },
+  },
+  'ielts.writing.semantic': {
+    id: 'ielts.writing.semantic',
+    version: '1.0.0',
+    purpose: '从用户开放式写作回答中提取结构化声明（供本地程序执行确定性数学校验），并给出语义一致性、语法问题、最小修改与置信度。',
+    variables: ['itemId', 'itemType', 'task', 'prompt', 'source', 'answer', 'reference', 'dataSpecJson', 'strictness'],
+    outputSchema: writingSemanticSchema,
+    constraints: [
+      '只负责理解自然语言并提取结构化声明 extractedClaims；不要自行心算替代本地数学校验。',
+      '每条声明必须包含 subject, value, unit, timeframe, comparison, direction（up/down/flat/none）。',
+      '无法可靠判断语义是否一致时，将 semanticConsistency 设为 uncertain 且降低 confidence（< 0.7）。',
+      'grammarIssues 最多列出 5 处真实语法或搭配错误；不得整篇代写。',
+      'confidence 为 0 到 1 之间的小数，不得虚报满分或官方雅思分数。',
+    ],
+    buildMessages(vars) {
+      return baseMessages(
+        `你是雅思写作语义结构化提取与审校助手。${this.constraints.join(' ')} 严格度：${vars.strictness || 'standard'}。只输出合法 JSON。`,
+        `题目 ID：${vars.itemId || ''}\n题型：${vars.itemType || ''}（${vars.task || ''}）\n指令：${vars.prompt || ''}\n原始信息/图表：${vars.source || '（无）'}\n结构化原始数据：${vars.dataSpecJson || '（无）'}\n用户作答：${vars.answer || '（空）'}\n参考表达（仅作语义对照，不要求逐字一致）：${vars.reference || '（无）'}\n\n请严格输出 JSON 字段：extractedClaims(subject, value, unit, timeframe, comparison, direction), semanticConsistency(consistent|contradictory|partial|uncertain), grammarIssues(original, revision, reason), correction, explanation, confidence(0-1)。`,
+      )
+    },
+  },
+  'ielts.spelling.mnemonic': {
+    id: 'ielts.spelling.mnemonic',
+    version: '1.0.0',
+    purpose: '为听写中拼错的单词生成简短助记：音节或词根词缀拆分、联想或易混词对比，并给一个短例句。',
+    variables: ['word', 'meaning', 'wrong', 'parts', 'strictness'],
+    outputSchema: spellingMnemonicSchema,
+    constraints: [
+      '只针对给定单词和它的错误拼写；不确定词源时明确说明是联想而不是词源。',
+      '助记必须简短、可复述，优先使用词根词缀或音节拆分。',
+      '例句只用一个短句，难度不超过雅思 6.5 分。',
+      '不输出与拼写无关的长篇讲解，不编造虚假的词源。',
+    ],
+    buildMessages(vars) {
+      return baseMessages(
+        `你是雅思拼写助记教练。${this.constraints.join(' ')} 严格度：${vars.strictness || 'standard'}。只输出 JSON。`,
+        `单词：${vars.word}\n中文释义：${vars.meaning || '（未提供）'}\n用户错误拼写：${vars.wrong || '（未提供）'}\n已知拆分/词根：${vars.parts || '（未提供）'}\n\n请输出 breakdown（按音节或词块拆分）, mnemonic, similar（易混词）, example, note。`,
       )
     },
   },

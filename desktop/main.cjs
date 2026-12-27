@@ -26,7 +26,7 @@ function open(){
   }})
   main.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   main.webContents.on('will-navigate',event=>event.preventDefault())
-  main.loadFile(path.join(__dirname,'dist','index.html'),{hash:'/ielts/companion'})
+  main.loadFile(path.join(__dirname,'dist','index.html'),{hash:'/ielts'})
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else{

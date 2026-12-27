@@ -774,3 +774,270 @@ Do not edit it directly; run `npm run ielts:export-harness`.
 - 只使用给定话题，不引入本季题库之外的猜测。
 - Part 3 必须逐题承接 Part 2 的主题与细节。
 - 题目必须原创，不得复制雅思官方或剑桥真题。
+
+### ielts.sentence.feedback · v1.0.0
+
+针对语法题与写作句子练习给少而准的反馈：先肯定已做到的要点，最多指出两处最值得改的问题，给一个更自然的版本与可迁移表达，不整篇代写。
+
+变量：mode, itemType, task, prompt, source, answer, reference, checks, strictness
+
+输出结构：
+```json
+{
+  "type": "object",
+  "required": [
+    "focus",
+    "strengths",
+    "issues",
+    "revision",
+    "expressions",
+    "nextStep",
+    "disclaimer"
+  ],
+  "properties": {
+    "focus": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "strengths": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "issues": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "original",
+          "revision",
+          "reason"
+        ],
+        "properties": {
+          "original": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 400
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "string",
+      "maxLength": 600
+    },
+    "expressions": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      }
+    },
+    "nextStep": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "disclaimer": {
+      "type": "string",
+      "maxLength": 300
+    }
+  }
+}
+```
+
+不可移除约束：
+- 只评价用户这一句或这一小段句子练习，不整篇代写，不输出完整范文。
+- 最多指出两处最值得改的问题；先肯定已做到的要点，再给最小改动。
+- 参考答案只用于对照，不要求用户逐字一致；开放写作不得用字符串相等判错。
+- 语法题用中文解释规则，不得编造题目以外的“标准答案”。
+- 不给出官方分数；任何评价都只是练习建议。
+
+### ielts.writing.semantic · v1.0.0
+
+从用户开放式写作回答中提取结构化声明（供本地程序执行确定性数学校验），并给出语义一致性、语法问题、最小修改与置信度。
+
+变量：itemId, itemType, task, prompt, source, answer, reference, dataSpecJson, strictness
+
+输出结构：
+```json
+{
+  "type": "object",
+  "required": [
+    "extractedClaims",
+    "semanticConsistency",
+    "grammarIssues",
+    "correction",
+    "explanation",
+    "confidence"
+  ],
+  "properties": {
+    "extractedClaims": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "required": [
+          "subject",
+          "value",
+          "unit",
+          "timeframe",
+          "comparison",
+          "direction"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "timeframe": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "comparison": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "flat",
+              "none"
+            ]
+          }
+        }
+      }
+    },
+    "semanticConsistency": {
+      "type": "string",
+      "enum": [
+        "consistent",
+        "contradictory",
+        "partial",
+        "uncertain"
+      ]
+    },
+    "grammarIssues": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "original",
+          "revision",
+          "reason"
+        ],
+        "properties": {
+          "original": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "correction": {
+      "type": "string",
+      "maxLength": 600
+    },
+    "explanation": {
+      "type": "string",
+      "maxLength": 800
+    },
+    "confidence": {
+      "type": "number"
+    }
+  }
+}
+```
+
+不可移除约束：
+- 只负责理解自然语言并提取结构化声明 extractedClaims；不要自行心算替代本地数学校验。
+- 每条声明必须包含 subject, value, unit, timeframe, comparison, direction（up/down/flat/none）。
+- 无法可靠判断语义是否一致时，将 semanticConsistency 设为 uncertain 且降低 confidence（< 0.7）。
+- grammarIssues 最多列出 5 处真实语法或搭配错误；不得整篇代写。
+- confidence 为 0 到 1 之间的小数，不得虚报满分或官方雅思分数。
+
+### ielts.spelling.mnemonic · v1.0.0
+
+为听写中拼错的单词生成简短助记：音节或词根词缀拆分、联想或易混词对比，并给一个短例句。
+
+变量：word, meaning, wrong, parts, strictness
+
+输出结构：
+```json
+{
+  "type": "object",
+  "required": [
+    "breakdown",
+    "mnemonic",
+    "similar",
+    "example",
+    "note"
+  ],
+  "properties": {
+    "breakdown": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "string",
+        "maxLength": 120
+      }
+    },
+    "mnemonic": {
+      "type": "string",
+      "maxLength": 600
+    },
+    "similar": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "maxLength": 120
+      }
+    },
+    "example": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 300
+    }
+  }
+}
+```
+
+不可移除约束：
+- 只针对给定单词和它的错误拼写；不确定词源时明确说明是联想而不是词源。
+- 助记必须简短、可复述，优先使用词根词缀或音节拆分。
+- 例句只用一个短句，难度不超过雅思 6.5 分。
+- 不输出与拼写无关的长篇讲解，不编造虚假的词源。
