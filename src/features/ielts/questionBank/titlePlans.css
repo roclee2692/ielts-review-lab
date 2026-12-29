@@ -1,0 +1,8 @@
+.tp-card { margin-top: 10px; }
+.tp-card summary { cursor: pointer; font-weight: 600; }
+.tp-body { margin-top: 8px; display: grid; gap: 8px; }
+.tp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tp-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tp-title-text { word-break: break-word; }
+.tp-fallback { width: 100%; box-sizing: border-box; }
+.tp-note { opacity: 0.85; }

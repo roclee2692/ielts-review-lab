@@ -1,4 +1,55 @@
 extension Lab {
+    // Smoke-only document-start silence guard (registered in main.swift only when
+    // smoke || fullExamSmoke). Page-world, main-frame, file: documents only.
+    // Every HTMLMediaElement path (element play(), parser/React-inserted nodes via
+    // MutationObserver, and detached `new Audio()`) is forced muted=true/volume=0
+    // and later unmute attempts are coerced back, without touching system volume.
+    // Speech: the wrapper sits UNDER later test spies (they capture synth.speak,
+    // install their own wrapper, and call ours), so voice/event observations and
+    // real timing survive while the forwarded utterance always has volume=0.
+    // The full-exam script's pre-existing deterministic speech substitute replaces
+    // window.speechSynthesis wholesale later and is unaffected (never forwards to
+    // real TTS); this guard never fabricates a voice or a spoken result.
+    static let smokeSilenceScript = #"""
+    (()=>{try{if(location.protocol!=='file:')return}catch{return}
+    const forceMedia=el=>{try{el.muted=true}catch{}try{el.volume=0}catch{}};
+    try{
+      const proto=HTMLMediaElement.prototype;
+      const mutedDesc=Object.getOwnPropertyDescriptor(proto,'muted');
+      if(mutedDesc?.set&&mutedDesc?.get){try{Object.defineProperty(proto,'muted',{configurable:true,enumerable:mutedDesc.enumerable,get(){return true},set(){try{mutedDesc.set.call(this,true)}catch{}}})}catch{}}
+      const volumeDesc=Object.getOwnPropertyDescriptor(proto,'volume');
+      if(volumeDesc?.set&&volumeDesc?.get){try{Object.defineProperty(proto,'volume',{configurable:true,enumerable:volumeDesc.enumerable,get(){return 0},set(){try{volumeDesc.set.call(this,0)}catch{}}})}catch{}}
+      const nativePlay=proto.play;
+      if(typeof nativePlay==='function'){try{proto.play=function(){forceMedia(this);return nativePlay.call(this)}}catch{}}
+      try{document.querySelectorAll?.('audio,video').forEach(forceMedia)}catch{}
+      try{
+        const onMediaPlay=e=>{if(e.target instanceof HTMLMediaElement)forceMedia(e.target)};
+        document.addEventListener('play',onMediaPlay,true);
+        document.addEventListener('playing',onMediaPlay,true);
+      }catch{}
+      try{
+        const NativeAudio=window.Audio;
+        if(typeof NativeAudio==='function'){
+          const SilentAudio=function(...args){const a=new NativeAudio(...args);forceMedia(a);return a};
+          SilentAudio.prototype=NativeAudio.prototype;
+          window.Audio=SilentAudio;
+        }
+      }catch{}
+      try{
+        const rootNode=document.documentElement||document;
+        if(window.MutationObserver&&rootNode)new window.MutationObserver(records=>{for(const r of records||[])for(const n of r.addedNodes||[]){if(n.nodeType!==1)continue;if(n instanceof HTMLMediaElement)forceMedia(n);else if(n.querySelectorAll)n.querySelectorAll('audio,video').forEach(forceMedia)}}).observe(rootNode,{childList:true,subtree:true});
+      }catch{}
+    }catch{}
+    try{
+      const synth=window.speechSynthesis;
+      if(synth&&typeof synth.speak==='function'){
+        const originalSpeak=synth.speak;
+        synth.speak=utterance=>{try{if(utterance)utterance.volume=0}catch{}return originalSpeak.call(synth,utterance)};
+      }
+    }catch{}
+    })()
+    """#
+
     static let draftWriteScript = #"""
     const wait=ms=>new Promise(r=>setTimeout(r,ms))
     const until=async (fn,msg)=>{document.title=msg;for(let i=0;i<200;i++){if(fn())return;await wait(80)}throw Error(msg+' '+document.body.innerText.slice(-180))}
@@ -87,7 +138,7 @@ extension Lab {
     return 'draft-recovery OK reload<250ms · rewrite+secondRewrite restored · single-field clear · delayed retest +3d · hint+history lifecycle persisted · trend-01 60pp/fourfold/no-autoclear OK'
     """#
 
-    static let testScript = #"""
+    static let defaultTestScript = #"""
     const wait=ms=>new Promise(r=>setTimeout(r,ms))
     const until=async (fn,msg)=>{document.title=msg;for(let i=0;i<200;i++){if(fn())return;await wait(80)}throw Error(msg+' '+document.body.innerText.slice(-180))}
     const find=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t)
@@ -759,6 +810,61 @@ extension Lab {
     return actualVoice+' bulk reading/listening, terms, local speech, overlap, queue, History '+(historyData?.rows.length||0)+' records, review disk + AI copy, title + essay copy (main + pinned), Menu countdown, switch, pause, companion startup, pin, timer, switch, finish, MP3, grading, review, 3 reading + 4 listening parts OK'
     """#
 
+    // Dedicated silent companion QA (--smoke-test --companion-qa only): real
+    // clicks in the existing isolated non-persistent WK smoke. It drives the
+    // native bridge groups load through the UI, checks only counts/booleans
+    // at runtime, and never echoes plan titles or user data.
+    static let companionQAScript = #"""
+    const wait=ms=>new Promise(r=>setTimeout(r,ms))
+    const until=async (fn,msg)=>{document.title=msg;for(let i=0;i<250;i++){try{const v=fn();if(v)return v}catch{}await wait(80)}throw Error(msg)}
+    const btn=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t)
+    const setVal=(el,value)=>{const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))}
+    await until(()=>document.querySelector('.day-start'),'companion-qa home')
+    location.hash='/ielts/companion'
+    ;(await until(()=>document.querySelector('button[aria-label="全科计时"]'),'companion entry')).click()
+    const summary=await until(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('九分学长 · 听读选题单')),'title plans summary')
+    const details=summary.closest('details')
+    if(!details)throw Error('title plans details missing')
+    if(!details.open)summary.click()
+    await until(()=>details.open,'title plans open')
+    const planSel=()=>document.querySelector('select[aria-label="选择选题组"]')
+    await until(()=>planSel()&&planSel().options.length===20,'bundled plans count')
+    const planCount=planSel().options.length
+    const sel=planSel()
+    const lastVal=sel.options[sel.options.length-1].value
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(sel,lastVal)
+    sel.dispatchEvent(new Event('input',{bubbles:true}))
+    sel.dispatchEvent(new Event('change',{bubbles:true}))
+    const planRows=()=>[...document.querySelectorAll('.tp-title-row .tp-title-text')]
+    await until(()=>planSel()&&planSel().value===lastVal&&planRows().length===7&&planRows().every(e=>e.textContent.trim()),'last plan group')
+    ;(await until(()=>{const b=btn('填入听读 7 项');return b&&!b.disabled?b:null},'fill 7 button')).click()
+    const titleInputs=()=>[...document.querySelectorAll('.fc-title-input')]
+    await until(()=>titleInputs().length===9&&titleInputs().slice(0,7).every(i=>i.value.trim()),'filled 7 titles')
+    const filled7=titleInputs().slice(0,7).map(i=>i.value)
+    const name1='QA synthetic Task 1 title',name2='QA synthetic Task 2 title'
+    const draft1='QA synthetic Task 1 draft for silent companion verification.',draft2='QA synthetic Task 2 draft for silent companion verification.'
+    const setWhen=async (get,value,msg)=>{setVal(await until(get,msg),value);await until(()=>get()&&get().value===value,msg)}
+    await setWhen(()=>document.querySelector('input[placeholder="小作文题目"]'),name1,'synthetic Task 1 name')
+    await setWhen(()=>document.querySelector('input[placeholder="大作文题目"]'),name2,'synthetic Task 2 name')
+    await setWhen(()=>document.querySelector('[aria-label="写作 Task 1 草稿"]'),draft1,'synthetic Task 1 draft')
+    await setWhen(()=>document.querySelector('[aria-label="写作 Task 2 草稿"]'),draft2,'synthetic Task 2 draft')
+    ;(await until(()=>btn('全科重计并清空'),'reset button')).click()
+    await until(()=>titleInputs().length===9&&titleInputs().every(i=>i.value==='')&&document.querySelector('[aria-label="写作 Task 1 草稿"]')?.value===''&&document.querySelector('[aria-label="写作 Task 2 草稿"]')?.value===''&&document.querySelector('[aria-label="全科笔记"]')?.value==='','reset all blank')
+    ;(await until(()=>btn('撤销重计'),'undo reset button')).click()
+    await until(()=>{const t=titleInputs().map(i=>i.value);return t.length===9&&t.slice(0,7).every((v,i)=>v===filled7[i])&&t[7]===name1&&t[8]===name2&&document.querySelector('[aria-label="写作 Task 1 草稿"]')?.value===draft1&&document.querySelector('[aria-label="写作 Task 2 草稿"]')?.value===draft2},'undo restores all')
+    location.hash='/ielts/exam'
+    await until(()=>{const a=document.querySelector('[data-testid="fex-online-start"]');return a&&a.textContent.trim()==='在线开考'&&(a.getAttribute('href')||'').includes('/ielts/online?book=')},'exam online CTA')
+    if(!/^#\/ielts\/exam(?:[/?#]|$)/.test(location.hash))throw Error('exam CTA navigated away')
+    location.hash='/ielts/cambridge'
+    const directLinks=()=>[...document.querySelectorAll('a[data-testid^="cambridge-online-"]')].filter(a=>{const id=a.getAttribute('data-testid')||'';return id!=='cambridge-online-quickstart-start'&&!id.startsWith('cambridge-online-external-')&&(a.getAttribute('href')||'').includes('/ielts/online?book=')})
+    await until(()=>directLinks().length===16&&new Set(directLinks().map(a=>a.getAttribute('href'))).size===16,'cambridge 16 direct links')
+    return 'companion-qa OK plans='+planCount+' filled7=true synthetic=true resetBlank=true undoRestored=true examCTA=true cambridgeLinks='+directLinks().length
+    """#
+
+    static var testScript: String {
+        (CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--companion-qa")) ? companionQAScript : defaultTestScript
+    }
+
     // Thunder Relay M1 · 全流程静默原生验收（--full-exam-smoke / --continuous-smoke）。
     // 仅在非持久隔离 WKWebView 中运行：无 JS 弹窗、不激活 App、不读任何用户数据。
     // 加速与静音均已显式标注：所有媒体元素级 muted=true（SILENT MEDIA，非系统静音，
@@ -795,8 +901,8 @@ extension Lab {
     const deviceAudio=document.querySelector('.cxl-device audio')
     if(!deviceAudio)throw Error('device check audio missing')
     byText(/^Play sound check$/).click()
-    let last=-1,advanced=false
-    for(let i=0;i<150&&!advanced;i++){const t=deviceAudio.currentTime;if(t>last+0.15)advanced=true;last=t;await wait(100)}
+    let last=null,advanced=false
+    for(let i=0;i<150&&!advanced;i++){const t=deviceAudio.currentTime;if(last===null)last=t;else if(t>last+0.15)advanced=true;await wait(100)}
     if(!advanced)throw Error('device check currentTime did not advance')
     const confirmBtn=byText(/^I hear it — confirm$/)
     await until(()=>!confirmBtn.disabled,'device confirm enabled')

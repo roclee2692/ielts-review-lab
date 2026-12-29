@@ -1,0 +1,67 @@
+/* 在线练习外框：一行紧凑栏（返回 · 来源说明 · 原页备用），题框占满余高。 */
+.online-room {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.online-room-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.online-room-source {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.online-room-back,
+.online-room-external {
+  border: 1px solid var(--border-soft, #ccc);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.online-room-external {
+  margin-left: auto;
+}
+
+.online-room-fallback {
+  margin: 0;
+  font-size: 12px;
+}
+
+.online-room-framewrap {
+  height: calc(100dvh - 120px);
+  min-height: 420px;
+  max-height: 1100px;
+}
+
+.online-room-frame {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border-soft, #ccc);
+  border-radius: 12px;
+  background: #fff;
+}
+
+@media (max-width: 520px) {
+  .online-room-source {
+    white-space: normal;
+  }
+  .online-room-framewrap {
+    height: calc(100dvh - 150px);
+    min-height: 380px;
+  }
+}

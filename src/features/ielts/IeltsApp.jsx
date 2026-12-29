@@ -3,6 +3,7 @@ import PracticePlan from './questionBank/PracticePlan.jsx'
 import BankPage from './questionBank/BankPage.jsx'
 import MockPage from './mock/MockPage.jsx'
 import FullExamHome from './fullExam/FullExamHome.jsx'
+import OnlineRoom from './cambridge/OnlineRoom.jsx'
 import { useLocation } from 'react-router-dom'
 import { IeltsProvider } from './context/IeltsContext.jsx'
 import IeltsShell from './IeltsShell.jsx'
@@ -26,6 +27,7 @@ import ExamCenterPage from './pages/ExamCenterPage.jsx'
 const PAGES = {
   '/ielts/exam': FullExamHome,
   '/ielts/cambridge': ExamCenterPage,
+  '/ielts/online': OnlineRoom,
   '/ielts/curated': ExamCenterPage,
   '/ielts/jiufen': JiufenHistory,
   '/ielts/companion': PracticePlan,

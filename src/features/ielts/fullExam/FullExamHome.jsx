@@ -138,6 +138,8 @@ function examTotalMinutes(exam, quickAudio) {
 export default function FullExamHome() {
   const [activeExam, setActiveExam] = useState(null)
   const [recoverId, setRecoverId] = useState('')
+  const [onlineBook, setOnlineBook] = useState(14)
+  const [onlineTest, setOnlineTest] = useState(1)
 
   const quickAudio = useMemo(() => quickListeningSummary(), [])
 
@@ -267,6 +269,46 @@ export default function FullExamHome() {
           一次连续完成听力、阅读与写作，交卷后自动生成本机复盘档案。
         </p>
       </header>
+
+      <section className="fex-online" data-testid="fex-online-entry">
+        <div>
+          <h2>剑桥 11–14 · 在线做题</h2>
+          <p data-testid="fex-online-disclosure">
+            在线题源由第三方提供 · 需联网 · 本地答题卡（不计入本地已导入 / 官方真题成绩，不影响正式模考恢复）
+          </p>
+        </div>
+        <div className="fex-online-controls">
+          <label>
+            册
+            <select
+              aria-label="在线题源册号"
+              data-testid="fex-online-book"
+              value={onlineBook}
+              onChange={e => setOnlineBook(Number(e.target.value))}
+            >
+              {[11, 12, 13, 14].map(book => <option key={book} value={book}>剑 {book}</option>)}
+            </select>
+          </label>
+          <label>
+            Test
+            <select
+              aria-label="在线题源套号"
+              data-testid="fex-online-test"
+              value={onlineTest}
+              onChange={e => setOnlineTest(Number(e.target.value))}
+            >
+              {[1, 2, 3, 4].map(test => <option key={test} value={test}>Test {test}</option>)}
+            </select>
+          </label>
+          <Link
+            className="fex-btn-primary"
+            data-testid="fex-online-start"
+            to={`/ielts/online?book=${onlineBook}&test=${onlineTest}`}
+          >
+            在线开考
+          </Link>
+        </div>
+      </section>
 
       <p className="fex-note" data-testid="fex-disclaimer">
         下方两个入口是<b>同一份 100% 原创合成样卷</b>的两种时长，仅用于跑通真实机考流程：

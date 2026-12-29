@@ -33,6 +33,9 @@ final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         let config = WKWebViewConfiguration()
         if smoke || fullExamSmoke {
             config.websiteDataStore = .nonPersistent()
+            // Smoke-only silence guard: page world, document-start, main frame only.
+            // Never installed for normal launches, so user audio/volume are untouched.
+            config.userContentController.addUserScript(WKUserScript(source:Self.smokeSilenceScript,injectionTime:.atDocumentStart,forMainFrameOnly:true,in:.page))
         }
         if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
         config.mediaTypesRequiringUserActionForPlayback = .video
@@ -105,11 +108,75 @@ final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
             }
         }
     }
+    // 仅有的两个可放行子框目标：
+    // 1) 内置本地 room：Bundle/web/cambridge-room/index.html（须为子框，绝不当主框加载）；
+    // 2) 第三方题源源站限 exercised 路径：/cambridge-ielts-{11..14}/test-{1..4}[/listening|reading|writing[/section-|passage-|task-N]]。
+    // 主框仅允许内置 index.html（既有 SPA 路由）；远程页永不当主框，子框不得把顶层换成远程页。
+    private func isStrictHTTPS(_ url: URL) -> Bool {
+        guard url.scheme == "https" else { return false }
+        guard url.user?.isEmpty ?? true, url.password?.isEmpty ?? true else { return false }
+        guard url.port == nil || url.port == 443 else { return false }
+        return true
+    }
+    private func isExercisedRemotePath(_ url: URL) -> Bool {
+        guard isStrictHTTPS(url), url.host?.lowercased() == "cambridgeielts.org" else { return false }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard parts.count >= 2, parts.count <= 4 else { return false }
+        guard ["cambridge-ielts-11", "cambridge-ielts-12", "cambridge-ielts-13", "cambridge-ielts-14"].contains(parts[0]),
+              ["test-1", "test-2", "test-3", "test-4"].contains(parts[1]) else { return false }
+        if parts.count == 2 { return true }
+        guard ["listening", "reading", "writing"].contains(parts[2]) else { return false }
+        if parts.count == 3 { return true }
+        let leaf = parts[3]
+        if parts[2] == "listening" { return ["section-1", "section-2", "section-3", "section-4"].contains(leaf) }
+        if parts[2] == "reading" { return ["passage-1", "passage-2", "passage-3"].contains(leaf) }
+        return ["task-1", "task-2"].contains(leaf)
+    }
+    private func isTrustedLocalURL(_ url: URL?) -> Bool {
+        guard let url, url.isFileURL else { return false }
+        let path = url.standardizedFileURL.path
+        return path == root.appendingPathComponent("index.html").standardizedFileURL.path
+            || path == root.appendingPathComponent("cambridge-room/index.html").standardizedFileURL.path
+    }
+    private func isTrustedLocalFrame(_ frame: WKFrameInfo?) -> Bool {
+        guard let frame else { return false }
+        return isTrustedLocalURL(frame.request.url)
+    }
+    private func isTrustedLocalSource(_ action: WKNavigationAction) -> Bool {
+        if #available(macOS 11.0, *) { return isTrustedLocalFrame(action.sourceFrame) }
+        return false
+    }
     func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy)->Void) {
         guard let url = action.request.url else { decisionHandler(.cancel);return }
-        if action.shouldPerformDownload && url.scheme == "blob" {decisionHandler(.download);return}
-        if url.isFileURL && url.standardizedFileURL.path == root.appendingPathComponent("index.html").standardizedFileURL.path {decisionHandler(.allow);return}
-        if (action.navigationType == .linkActivated || action.targetFrame == nil) && url.scheme == "https" {NSWorkspace.shared.open(url)}
+        // 下载仅限可信本地框触发的 blob（本地导出）；远程框触发的下载直接取消，不弹保存框。
+        if action.shouldPerformDownload {
+            decisionHandler(url.scheme == "blob" && isTrustedLocalSource(action) ? .download : .cancel);return
+        }
+        let isMainFrame = action.targetFrame?.isMainFrame ?? true
+        if url.isFileURL {
+            let path = url.standardizedFileURL.path
+            let mainIndex = root.appendingPathComponent("index.html").standardizedFileURL.path
+            let roomIndex = root.appendingPathComponent("cambridge-room/index.html").standardizedFileURL.path
+            if path == mainIndex && isMainFrame {decisionHandler(.allow);return}
+            if path == roomIndex && !isMainFrame {decisionHandler(.allow);return}
+            decisionHandler(.cancel);return
+        }
+        if isExercisedRemotePath(url) && !isMainFrame && action.targetFrame != nil {
+            decisionHandler(.allow);return
+        }
+        // 仅可信本地框（主框 index / 本地 room 子框）内真实点击的 HTTPS 才走系统浏览器；
+        // Cambridge 主机只允许 exercised 精确路径。targetFrame==nil 的脚本 window.open（多为
+        // navigationType=.other）不再系统打开，远程子框内任何点击也不外开。HTTP 永不放行。
+        if action.navigationType == .linkActivated && isTrustedLocalSource(action) && isStrictHTTPS(url) {
+            let host = url.host?.lowercased() ?? ""
+            if host.contains("cambridgeielts") && host != "cambridgeielts.org" {
+                decisionHandler(.cancel);return
+            }
+            if host == "cambridgeielts.org" && !isExercisedRemotePath(url) {
+                decisionHandler(.cancel);return
+            }
+            NSWorkspace.shared.open(url)
+        }
         decisionHandler(.cancel)
     }
     func webView(_ web: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {download.delegate=self}
@@ -119,12 +186,14 @@ final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         panel.beginSheetModal(for:window){result in completionHandler(result == .OK ? panel.url : nil)}
     }
     func webView(_ web: WKWebView, runOpenPanelWith params:WKOpenPanelParameters, initiatedByFrame frame:WKFrameInfo, completionHandler:@escaping ([URL]?)->Void){
+        guard isTrustedLocalFrame(frame) else { completionHandler(nil);return }
         let panel=NSOpenPanel()
         panel.allowsMultipleSelection=params.allowsMultipleSelection
         panel.beginSheetModal(for:window){result in completionHandler(result == .OK ? panel.urls : nil)}
     }
     func webView(_ web:WKWebView, runJavaScriptConfirmPanelWithMessage message:String, initiatedByFrame frame:WKFrameInfo, completionHandler:@escaping (Bool)->Void) {
         guard !(smoke || fullExamSmoke) else { completionHandler(true);return }
+        guard isTrustedLocalFrame(frame) else { completionHandler(false);return }
         let alert=NSAlert()
         alert.messageText=message
         alert.addButton(withTitle:"确定")
@@ -133,9 +202,13 @@ final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     }
     func webView(_ web:WKWebView, runJavaScriptAlertPanelWithMessage message:String, initiatedByFrame frame:WKFrameInfo, completionHandler:@escaping ()->Void) {
         guard !(smoke || fullExamSmoke) else { completionHandler();return }
+        guard isTrustedLocalFrame(frame) else { completionHandler();return }
         let alert=NSAlert()
         alert.messageText=message
         alert.beginSheetModal(for:window){_ in completionHandler()}
+    }
+    func webView(_ web: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        completionHandler(nil)
     }
 }
 MainActor.assumeIsolated {

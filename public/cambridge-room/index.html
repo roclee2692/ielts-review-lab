@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>剑桥在线练习（非官方）</title>
+<link rel="stylesheet" href="./room.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <strong>剑桥在线练习</strong>
+    <span>非官方</span>
+  </div>
+
+  <div class="controls" role="group" aria-label="选择试卷">
+    <label>册
+      <select id="bookSel" aria-label="选择剑桥真题册别">
+        <option value="11">剑11</option><option value="12">剑12</option>
+        <option value="13">剑13</option><option value="14" selected>剑14</option>
+      </select>
+    </label>
+    <label>Test
+      <select id="testSel" aria-label="选择 Test 编号">
+        <option value="1" selected>Test 1</option><option value="2">Test 2</option>
+        <option value="3">Test 3</option><option value="4">Test 4</option>
+      </select>
+    </label>
+  </div>
+
+  <nav class="seg" aria-label="选择技能">
+    <button type="button" data-skill="L" aria-pressed="true">听力</button>
+    <button type="button" data-skill="R" aria-pressed="false">阅读</button>
+    <button type="button" data-skill="W" aria-pressed="false">写作</button>
+  </nav>
+
+  <div class="seg" id="partSeg" role="group" aria-label="选择部分"></div>
+
+  <div class="timerbar" aria-label="全科计时">
+    <div class="timer-main">
+      <span id="timerSkillLabel">听力 · 剩余</span>
+      <strong id="timerDisplay" aria-live="off">32:00</strong>
+      <span class="total-label">全科剩余 <strong id="totalRemaining">2:32:00</strong></span>
+    </div>
+    <button type="button" id="timerToggle">开始全科计时</button>
+    <button type="button" id="endPhaseBtn" disabled>结束听力</button>
+    <button type="button" id="fullTimerToggle" aria-expanded="false" aria-controls="fullTimerBar">计时设置</button>
+    <span class="timer-spacer"></span>
+    <a id="externalLink" class="ext-btn" href="https://cambridgeielts.org/cambridge-ielts-14/test-1/listening/section-1" target="_blank" rel="noopener noreferrer">题目原页↗</a>
+    <button type="button" id="themeBtn" aria-label="切换浅色或夜间主题">🌙</button>
+  </div>
+
+  <div class="fullbar" id="fullTimerBar" hidden>
+    <div class="full-row">
+      <div class="timer-minis" id="timerMinis" aria-label="各科目计时"></div>
+      <span class="dur-label" id="durControls">
+        时长（分）
+        <label>L <input type="number" id="durL" min="1" max="180" step="1" value="32" aria-label="听力分钟数"></label>
+        <label>R <input type="number" id="durR" min="1" max="180" step="1" value="60" aria-label="阅读分钟数"></label>
+        <label>W <input type="number" id="durW" min="1" max="180" step="1" value="60" aria-label="写作分钟数"></label>
+      </span>
+      <button type="button" id="resetBtn">重计并清空</button>
+      <button type="button" id="undoResetBtn" hidden>撤销重计</button>
+    </div>
+    <div class="full-row">
+      <span class="full-note" id="fullNote" role="status">到点自动进入下一科目第一部分；题页音频请自行播放，本计时不控制题页。</span>
+    </div>
+  </div>
+</header>
+
+<main class="layout" id="layout">
+  <section class="stage" aria-label="题目原页嵌入区">
+    <div id="framePlaceholder" class="frame-placeholder">
+      <p class="placeholder-title">第三方题页 · 需联网</p>
+      <p class="placeholder-desc" id="targetDesc">剑14 Test 1 · Listening Section 1（cambridgeielts.org）</p>
+      <div class="placeholder-actions">
+        <button type="button" id="openFrameBtn">打开试题</button>
+        <a id="externalLink2" class="ext-btn ghost" href="https://cambridgeielts.org/cambridge-ielts-14/test-1/listening/section-1" target="_blank" rel="noopener noreferrer">题目原页↗</a>
+      </div>
+      <p class="placeholder-note">打开后在右侧作答（自动保存到本机）；音频在题页内播放。未点击前不访问第三方站点。</p>
+    </div>
+    <div id="frameBar" class="frame-bar" hidden>
+      <span id="frameTarget"></span>
+      <button type="button" id="reloadFrameBtn">重新加载</button>
+    </div>
+    <div id="frameWrap" class="frame-wrap" hidden></div>
+  </section>
+
+  <aside class="panel" id="panel" aria-label="本地答题板">
+    <div class="panel-head">
+      <h2 id="panelTitle">本地答案</h2>
+      <button type="button" id="foldBtn" aria-expanded="true" aria-controls="panelBody">收起</button>
+    </div>
+    <div id="panelBody">
+      <p class="save-note" id="saveNote" role="status">自动保存在本机，刷新不丢。</p>
+      <p class="totals" id="totals" role="status"></p>
+      <div class="panel-btns" role="group" aria-label="答题板操作">
+        <button type="button" id="pasteBtn">粘贴</button>
+        <button type="button" id="clearBtn">清空</button>
+        <button type="button" id="undoClearBtn" hidden>撤销清空</button>
+        <label class="all-toggle" id="allToggleWrap"><input type="checkbox" id="showAll40"> 全部 40 题</label>
+      </div>
+      <div class="paste-row">
+        <textarea id="pasteBox" rows="2" spellcheck="false" aria-label="手动粘贴框" placeholder="粘贴答案行，再点「应用粘贴」"></textarea>
+        <button type="button" id="applyPasteBtn">应用粘贴</button>
+      </div>
+      <p class="save-note" id="pasteNote" role="status">贴当前部分全部行（如 10 行）或全部 40 行；写作替换当前 Task 草稿。</p>
+      <div id="answerGrid" class="answer-grid"></div>
+      <div id="writingBox" hidden>
+        <div class="writing-field" id="writingField1">
+          <label for="essay1">Writing Task 1 本地草稿</label>
+          <p class="word-count" id="wordCount1" role="status"></p>
+          <textarea id="essay1" spellcheck="false" rows="10" placeholder="在此写 Task 1 本地草稿（仅本机保存）…"></textarea>
+        </div>
+        <div class="writing-field" id="writingField2">
+          <label for="essay2">Writing Task 2 本地草稿</label>
+          <p class="word-count" id="wordCount2" role="status"></p>
+          <textarea id="essay2" spellcheck="false" rows="12" placeholder="在此写 Task 2 本地草稿（仅本机保存）…"></textarea>
+        </div>
+      </div>
+      <div class="summary-box">
+        <label for="summaryBox">手动小结（本地，导出时包含）</label>
+        <textarea id="summaryBox" spellcheck="false" rows="2" placeholder="例如：卡在地图题；Passage 2 时间不足…"></textarea>
+      </div>
+      <div class="export-row">
+        <button type="button" id="downloadBtn">下载本地答案</button>
+        <button type="button" id="copyBtn">复制为复盘文本</button>
+      </div>
+      <p class="fine">只导出本页填写内容与小结，不含题目、不评分、不提交。</p>
+    </div>
+  </aside>
+</main>
+<script src="./room.js" defer></script>
+</body>
+</html>

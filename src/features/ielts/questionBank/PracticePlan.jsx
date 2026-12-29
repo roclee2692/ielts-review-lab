@@ -1,5 +1,8 @@
 import {sessionKey,pulseKey,resumeSession,report,score,searchTerm,wholeScore,practiceSummary,withAttemptIds} from './companionReview.js'
+import {cleanTitle,parseTitleGroup,firstTitleLine,archiveRun,hasMeaningfulWork} from './companionEdit.js'
 import './bank.css'
+import './companionEdit.css'
+import FullCompanion from "./FullCompanion.jsx"
 import BulkReview from '../components/BulkReview.jsx'
 import { Link } from 'react-router-dom'
 import {useState,useEffect,useRef} from 'react'
@@ -9,6 +12,7 @@ const months='january february march april may june july august september'.split
 const sets=[...topics.map((t,i)=>[t,'https://ielts-up.com/reading/academic-reading-sample-'+(i+1)+'.1.html','https://ielts-up.com/listening/ielts-listening-sample-'+(i+5)+'.1.html']),...months.map((m,i)=>['2025 年 '+(i+1)+' 月 · Test 1','https://ieltsonlinetests.com/collection/ielts-mock-test-2025-'+m])]
 const targets=['The Sunlight Soap Story','On Art and Artists']
 const stamp=t=>[Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')
+const FULL_UI_KEY='pair.full.ui.v1'
 function readSaved(key){
   if(window.reviewDisk&&(key===sessionKey||key===pulseKey)){
     const raw=window.reviewDisk.load(key)
@@ -84,13 +88,61 @@ function CopyTitle({name,label,native,caption}){
     }
   }
   return <button type="button" disabled={!text.trim()} aria-label={caption||'复制'+label+'题名'} aria-live="polite"
-    style={{minWidth:'5em',whiteSpace:'nowrap'}} onClick={copy}>{status||caption||'复制'}</button>
+    className="ce-mini" onClick={copy}>{status||caption||'复制'}</button>
 }
-export default function PracticePlan(){
+function PasteClear({pasteLabel='粘贴',clearLabel='清空',onReplace,onClear,focusField,epoch=0,guardRef}){
+  const [hint,setHint]=useState('')
+  const aliveRef=useRef(true)
+  const requestRef=useRef(0)
+  const epochRef=useRef(epoch)
+  useEffect(()=>{aliveRef.current=true;return ()=>{aliveRef.current=false}},[])
+  useEffect(()=>{
+    if(epochRef.current===epoch)return
+    epochRef.current=epoch
+    requestRef.current+=1
+    setHint('')
+  },[epoch])
+  async function paste(){
+    const request=++requestRef.current
+    const startEpoch=epochRef.current
+    const capturedGuard=guardRef?guardRef.current:undefined
+    const isCurrent=()=>aliveRef.current&&requestRef.current===request&&epochRef.current===startEpoch&&(!guardRef||guardRef.current===capturedGuard)
+    try{
+      const text=await navigator.clipboard.readText()
+      if(!isCurrent())return
+      setHint('')
+      if(!text||!text.trim()){if(focusField)focusField();return}
+      onReplace(text)
+      if(focusField)focusField()
+    }catch{
+      if(!isCurrent())return
+      if(focusField)focusField()
+      setHint('剪贴板读取被拒绝，请按 ⌘V / Ctrl+V 粘贴')
+    }
+  }
+  return <>
+    <button type="button" className="ce-mini" aria-label={pasteLabel} onClick={paste}>粘贴</button>
+    <button type="button" className="ce-mini" aria-label={clearLabel} onClick={()=>{requestRef.current+=1;onClear();if(focusField)focusField()}}>清空</button>
+    {hint&&<span role="status" className="ce-hint">{hint}</span>}
+  </>
+}
+function SinglePracticePlan({onEnterFull}){
   const native=window.webkit?.messageHandlers?.bank
   const [done,mark]=useLocal('pair.done',{})
-  const [sessions,store]=useLocal(sessionKey,initialSessions)
+  const [sessions,storeRaw]=useLocal(sessionKey,initialSessions)
+  const pasteEpochRef=useRef(0)
+  const [pasteEpoch,setPasteEpoch]=useState(0)
+  const invalidatePaste=()=>{pasteEpochRef.current+=1;setPasteEpoch(pasteEpochRef.current)}
+  const store=next=>{invalidatePaste();storeRaw(next)}
   const [importing,setImporting]=useState(false)
+  const [groupOpen,setGroupOpen]=useState(false)
+  const [groupText,setGroupText]=useState('')
+  const [groupError,setGroupError]=useState('')
+  const [editUndo,setEditUndo]=useState(null)
+  const titleRefs=useRef([])
+  const notesRef=useRef(null)
+  const analysisRef=useRef(null)
+  const draftRef=useRef(null)
   const [now,tick]=useState(Date.now())
   const mode=sessions.active,config=modes[mode],stored=sessions[mode]
   const [backupFailed,notify]=useState(false)
@@ -106,20 +158,107 @@ export default function PracticePlan(){
   const history=sessions[historyKey]||[]
   const [filter,setFilter]=useState('')
   const [failed,setFailed]=useState(false)
+  const resetUndoEntry=history.find(h=>h.attemptId&&h.attemptId===sessions[mode+'ResetUndo'])||null
   function restart(){
-    if(run.finished){
-      if(!confirm('将已结束的练习存档，保留题名和时长设置，重新开始一轮空白练习？'))return
-      const next={...fresh(mode),names:run.names,mins:run.mins}
-      store({...sessions,[mode]:next,[historyKey]:[{...run,savedAt:Date.now()},...history]})
-    }else if(!(since||spent)||confirm('重置本次计时？题名、正文和笔记会保留。')){
-      save({...run,finished:false,finishedAt:0,recovered:false,times:run.times.map(()=>0),since:0,index:0})
+    const prev={...snapshot,attemptId:snapshot.attemptId||'pair-'+crypto.randomUUID()}
+    const next={...fresh(mode),mins:run.mins}
+    if(hasMeaningfulWork(prev)){
+      store({...sessions,[mode]:next,[historyKey]:archiveRun(history,{...prev,savedAt:Date.now()}),[mode+'ResetUndo']:prev.attemptId})
+    }else{
+      store({...sessions,[mode]:next})
     }
+    setFilter('')
+    setEditUndo(null)
+    setGroupOpen(false)
+    setGroupText('')
+    setGroupError('')
+  }
+  function undoRestart(){
+    if(!resetUndoEntry)return
+    const restored={...resetUndoEntry,since:0,recovered:false}
+    let hist=history.filter(h=>h.attemptId!==restored.attemptId)
+    if(hasMeaningfulWork(sessions[mode]))hist=archiveRun(hist,{...sessions[mode],attemptId:sessions[mode].attemptId||'pair-'+crypto.randomUUID(),savedAt:Date.now()})
+    store({...sessions,[mode]:restored,[historyKey]:hist,[mode+'ResetUndo']:null})
+    setEditUndo(null)
+    setGroupOpen(false)
+    setGroupText('')
+    setGroupError('')
   }
   function newPractice(){
-    const hasWork=run.names.some(Boolean)||Object.values(run.drafts||{}).some(Boolean)||run.notes||run.analysis||run.results?.some(Boolean)||run.times.some(Boolean)
-    if(hasWork||run.whole)store({...sessions,[mode]:fresh(mode),[historyKey]:[{...run,savedAt:Date.now()},...history]})
-    else save(fresh(mode))
+    if(hasMeaningfulWork(run))store({...sessions,[mode]:fresh(mode),[historyKey]:archiveRun(history,{...run,attemptId:run.attemptId||'pair-'+crypto.randomUUID(),savedAt:Date.now()}),[mode+'ResetUndo']:null})
+    else store({...sessions,[mode]:fresh(mode),[mode+'ResetUndo']:null})
     setFilter('')
+    setEditUndo(null)
+    setGroupOpen(false)
+    setGroupText('')
+    setGroupError('')
+  }
+  function focusTitle(i){
+    const el=titleRefs.current[i]
+    if(el){el.focus();if(el.select)el.select()}
+  }
+  function focusNotes(){if(notesRef.current)notesRef.current.focus()}
+  function focusAnalysis(){if(analysisRef.current)analysisRef.current.focus()}
+  function focusDraft(){if(draftRef.current)draftRef.current.focus()}
+  function doEditUndo(){
+    if(!editUndo||editUndo.mode!==modeRef.current){setEditUndo(null);return}
+    const curMode=modeRef.current
+    const cur=sessionsRef.current[curMode]
+    store({...sessionsRef.current,[curMode]:{...cur,...editUndo.patch(cur),attemptId:cur.attemptId||'pair-'+crypto.randomUUID()}})
+    setEditUndo(null)
+  }
+  function replaceTitle(i,value){
+    const prev=run.names[i]||''
+    setEditUndo({mode,label:'已替换或清空该行，',patch:cur=>({names:(cur.names||[]).map((t,j)=>j===i?prev:t)})})
+    save({...run,names:run.names.map((t,j)=>j===i?value:t)})
+  }
+  function applyGroupNames(titles){
+    const prevNames=run.names.slice()
+    setEditUndo({mode,label:'已整组替换题名，',patch:()=>({names:prevNames})})
+    save({...run,names:titles})
+    setGroupOpen(false);setGroupText('');setGroupError('')
+    focusTitle(0)
+  }
+  function clearAllTitles(){
+    const prevNames=run.names.slice()
+    setEditUndo({mode,label:'已清空全部题名，',patch:()=>({names:prevNames})})
+    save({...run,names:run.names.map(()=> '')})
+    focusTitle(0)
+  }
+  function handleTitlePaste(e,i){
+    const text=e.clipboardData?e.clipboardData.getData('text'):''
+    if(!text||!text.includes('\n')){
+      const cleaned=cleanTitle(text)
+      if(cleaned!==text.trim()){e.preventDefault();replaceTitle(i,cleaned)}
+      return
+    }
+    e.preventDefault()
+    const parsed=parseTitleGroup(text,config.size)
+    if(parsed.ok)applyGroupNames(parsed.titles)
+    else replaceTitle(i,firstTitleLine(text))
+  }
+  function applyGroup(){
+    const parsed=parseTitleGroup(groupText,config.size)
+    if(!parsed.ok){setGroupError(parsed.error);return}
+    applyGroupNames(parsed.titles)
+  }
+  function replaceField(field,value){
+    if(field==='draft'){
+      const idx=index,prev=run.drafts?.[idx]||''
+      setEditUndo({mode,label:'已替换或清空，',patch:cur=>({drafts:{...cur.drafts,[idx]:prev}})})
+      save({...run,drafts:{...run.drafts,[idx]:value}})
+    }else{
+      const prev=run[field]||''
+      setEditUndo({mode,label:'已替换或清空，',patch:()=>({[field]:prev})})
+      save({...run,[field]:value})
+    }
+  }
+  function enterFull(){
+    if(run.since){
+      change(run.index,false,!!run.finished)
+      try{getExamSessionEngine().dispatch({type:'PAUSE'})}catch{/* engine unavailable */}
+    }
+    if(onEnterFull)onEnterFull()
   }
   const save=next=>store({...sessions,[mode]:{...next,attemptId:next.attemptId||'pair-'+crypto.randomUUID()}})
   const draft=run.drafts?.[run.index]||''
@@ -272,7 +411,7 @@ export default function PracticePlan(){
     const next={...run,attemptId:run.attemptId||'pair-'+crypto.randomUUID(),
       finishedAt:finished?(run.finishedAt||Date.now()):0,recovered:false,finished,index,times,since:running?Date.now():0}
     if(mode===nextMode)save(next)
-    else store({...sessions,active:nextMode,[mode]:next,[nextMode]:sessions[nextMode]||fresh(nextMode)})
+    else{setEditUndo(null);setGroupOpen(false);setGroupText('');setGroupError('');store({...sessions,active:nextMode,[mode]:next,[nextMode]:sessions[nextMode]||fresh(nextMode)})}
     tick(Date.now())
   }
   useEffect(()=>{const t=setInterval(()=>tick(Date.now()),500);return ()=>clearInterval(t)},[])
@@ -281,15 +420,17 @@ export default function PracticePlan(){
   const result=run.results?.[index]||{}
   const fields=whole?wholeScore(run):result
   const updateResult=(k,v)=>save({...run,results:run.names.map((_,i)=>i===index?{...result,[k]:v}:run.results?.[i]||null)})
-  const tabs=<div className="qb-tools">{Object.entries(modes).map(([id,m])=>
+  const tabs=<div className="qb-tools">
+    <button type="button" className="ce-full-btn" aria-label="全科计时" onClick={enterFull}>全科计时</button>
+    {Object.entries(modes).map(([id,m])=>
     <button key={id} aria-pressed={mode===id} disabled={mode===id}
       onClick={()=>change(run.index,false,!!run.finished,id)}>{m.label}伴随</button>)}</div>
   return <div className={pinned?'qb companion pinned':'qb companion'}>
     {!pinned&&<><header><div><h1>伴随模式</h1></div>{native&&<Link to="/ielts/bank">本地题库 · 按篇组卷 →</Link>}</header>
     {tabs}
-    {native&&<p>屏幕顶部菜单栏已接入统一考试计时引擎：离开伴随页、最小化或隐藏主窗口后仍可暂停、继续与切段；不会控制外部应用音频或切题。全屏应用隐藏菜单栏时可前往「系统设置 → 控制中心 → 自动隐藏和显示菜单栏」，或开启下方紧凑悬浮倒计时。</p>}
+    {native&&<p>菜单栏可暂停/继续/切段；全屏隐藏菜单栏时可开启下方紧凑悬浮倒计时。</p>}
     {native&&<Link to="/ielts/jiufen">查看九分记录与错题 →</Link>}
-    <p>切换科目会暂停当前计时，保留各科进度。{mode==='writing'?'小作文和大作文共用总时间，可在这里写草稿或在九分学长作答。草稿仅保存在本机，新建练习时自动存档。':mode==='listening'?'在九分学长播放录音，点击 P1–P4 分段计时。计时器不会控制音频。':'点击 P1–P3 分篇计时。'}</p>
+    <p>切换科目暂停并保留进度。{mode==='writing'?'两篇共用总时间，草稿仅存本机。':mode==='listening'?'点 P1–P4 分段计时。':'点 P1–P3 分篇计时。'}</p>
     <div className="qb-tools">{native&&<button onClick={async()=>{if(await native.postMessage({op:'companionApp'})!=='ok')alert('请在应用程序中手动打开九分学长')}}>打开九分学长 ↗</button>}</div></>}
     {pinned&&tabs}
     {backupFailed&&<p role="alert">文件备份写入失败，当前仅保存在应用缓存，请及时复制。</p>}
@@ -301,21 +442,37 @@ export default function PracticePlan(){
       {native&&<button onClick={()=>{getExamSessionEngine().dispatch({type:'SET_FLOATING_TIMER',payload:{enabled:!floatingTimer}})}}>{floatingTimer?'关闭悬浮倒计时':'紧凑悬浮倒计时'}</button>}
       <button data-timer="-1" disabled={!remaining||!!run.finished} className="qb-primary" onClick={()=>change(run.index,!run.since)}>{run.since?'暂停':'开始计时'}</button>
       <button disabled={!!run.finished} onClick={()=>{change(run.index,false,true)}}>结束练习</button>
-      <button onClick={restart}>重计</button></div>
+      <button aria-label="重计并清空本次练习" onClick={restart}>重计并清空</button>
+      {resetUndoEntry&&<button type="button" className="ce-undo-btn" aria-label="撤销重计" onClick={undoRestart}>撤销重计</button>}</div>
+    {editUndo&&<div className="qb-tools ce-undo" role="status"><span>{editUndo.label}可撤销。</span><button type="button" aria-label="撤销" onClick={doEditUndo}>撤销</button><button type="button" aria-label="关闭撤销提示" onClick={()=>setEditUndo(null)}>×</button></div>}
     {!pinned&&<div className="qb-tools">
       <button disabled={!!run.since} onClick={newPractice}>新建{config.label}练习</button>
       <label>分钟 <input type="number" min="1" max="180" disabled={!!run.since} value={run.mins} onChange={e=>save({...run,mins:Math.min(180,Math.max(1,+e.target.value))})}/></label></div>}
-    {run.names.map((name,i)=><div className="qb-tools" key={i}><button data-timer={i} aria-pressed={i===run.index} onClick={()=>change(i,!!run.since&&!!remaining,!!run.finished)}>{config.prefix}{i+1} · {stamp(run.times[i]+(i===run.index?Math.min(elapsed,Math.max(0,run.mins*60-run.times.reduce((a,b)=>a+b,0))):0))}</button>
-      <input style={{flex:1,minWidth:0}} placeholder={mode==='writing'?(i?'大作文题目':'小作文题目'):mode==='listening'?'听力第 '+(i+1)+' 段名称':'阅读篇名'} value={name} onChange={e=>save({...run,names:run.names.map((t,j)=>i===j?e.target.value:t)})}/>
+    <div className="qb-tools">
+      <button type="button" aria-label="整组粘贴题名" onClick={()=>{setGroupOpen(o=>!o);setGroupError('')}}>整组粘贴</button>
+      <button type="button" aria-label="清空全部题名" onClick={clearAllTitles}>清空全部</button>
+    </div>
+    {groupOpen&&<div className="ce-group-panel">
+      <label>整组题名（每行一条，共 {config.size} 条）
+        <textarea aria-label="整组粘贴标题" rows={config.size+1} value={groupText} onChange={e=>{invalidatePaste();setGroupText(e.target.value)}}
+          placeholder={Array.from({length:config.size},(_,i)=>config.prefix+(i+1)+' 标题').join('\n')}/></label>
+      {groupError&&<p role="alert" className="ce-hint">{groupError}</p>}
+      <div className="qb-tools"><button type="button" className="qb-primary" onClick={applyGroup}>应用</button><button type="button" onClick={()=>{setGroupOpen(false);setGroupError('')}}>取消</button></div>
+    </div>}
+    {run.names.map((name,i)=><div className="qb-tools ce-title-row" key={i}><button data-timer={i} aria-pressed={i===run.index} onClick={()=>change(i,!!run.since&&!!remaining,!!run.finished)}>{config.prefix}{i+1} · {stamp(run.times[i]+(i===run.index?Math.min(elapsed,Math.max(0,run.mins*60-run.times.reduce((a,b)=>a+b,0))):0))}</button>
+      <input ref={el=>{titleRefs.current[i]=el}} style={{flex:1,minWidth:0}} placeholder={mode==='writing'?(i?'大作文题目':'小作文题目'):mode==='listening'?'听力第 '+(i+1)+' 段名称':'阅读篇名'} value={name} onPaste={e=>handleTitlePaste(e,i)} onChange={e=>save({...run,names:run.names.map((t,j)=>i===j?e.target.value:t)})}/>
       <CopyTitle key={mode+':'+name} label={config.prefix+(i+1)} name={name} native={native}/>
+      <PasteClear pasteLabel={'粘贴'+config.prefix+(i+1)+'题名'} clearLabel={'清空'+config.prefix+(i+1)+'题名'}
+        onReplace={t=>replaceTitle(i,firstTitleLine(t))} onClear={()=>replaceTitle(i,'')} focusField={()=>focusTitle(i)} epoch={pasteEpoch} guardRef={pasteEpochRef}/>
     </div>)}
     {mode==='writing'&&<>
       <div className="qb-tools"><b>Task {index+1} · {draft.trim()?draft.trim().split(/\s+/).length:0} / {index?250:150} 词</b>
         <span>建议 {index?40:20} 分钟 · {run.times[index]+Math.min(elapsed,Math.max(0,mins*60-spent))>=(index?2400:1200)?'已到建议用时':'两篇共用倒计时'}</span>
         <CopyTitle key={'body'+index} name={draft} native={native} caption="复制正文"/>
         <CopyTitle key={'full'+index} name={draft.trim()&&run.names[index].trim()?'Task '+(index+1)+' · '+run.names[index].trim()+'\n\n'+draft:''} native={native} caption="复制题目和正文"/>
+        <PasteClear pasteLabel="粘贴作文草稿" clearLabel="清空作文草稿" onReplace={t=>replaceField('draft',t)} onClear={()=>replaceField('draft','')} focusField={focusDraft} epoch={pasteEpoch} guardRef={pasteEpochRef}/>
       </div>
-      <textarea rows={pinned?4:10} aria-label="作文草稿" placeholder="在这里写英文草稿，切换 Task 时自动保留" value={draft}
+      <textarea ref={draftRef} rows={pinned?4:10} aria-label="作文草稿" placeholder="在这里写英文草稿，切换 Task 时自动保留" value={draft}
         onChange={e=>save({...run,drafts:{...run.drafts,[index]:e.target.value}})}/>
     </>}
     {!pinned&&<>
@@ -327,7 +484,7 @@ export default function PracticePlan(){
       {mode!=='writing'&&<><div className="qb-tools">
         <button aria-pressed={!whole} onClick={()=>save({...run,scoreMode:'parts'})}>分篇成绩</button>
         <button aria-pressed={whole} onClick={()=>save({...run,scoreMode:'whole'})}>整卷成绩</button>
-        <label><input type="checkbox" checked={!!run.exam} onChange={e=>save({...run,exam:e.target.checked})}/> 本场完整模考</label>
+        <label><input type="checkbox" checked={!!run.exam} onChange={e=>save({...run,exam:e.target.checked})}/> 仅成绩标记：完整模考（整卷40题）</label>
       </div><div className="qb-tools">
         <label>{whole?'整卷':'P'+(index+1)} 答对 <input type="number" min="0" max="40" value={fields.correct??''} onChange={e=>whole?save({...run,whole:{total:'40',correct:e.target.value}}):updateResult('correct',e.target.value)}/></label>
         <label>总题 <input type="number" min="1" max={whole?40:39} readOnly={whole} value={fields.total??''} onChange={e=>updateResult('total',e.target.value)}/></label>
@@ -336,9 +493,14 @@ export default function PracticePlan(){
       </div><small>仅统计选中方式。结束练习后，同场完整模考的 40 题成绩才进入趋势。{run.finished&&<Link to="/ielts/sets"> 查看整套复盘 →</Link>}</small></> }
       <ReviewPreview run={snapshot} config={config}/>
     </>}
-    <textarea placeholder="本套作答、分数和复盘笔记"  value={run.notes||''} onChange={e=>save({...run,notes:e.target.value})}/>
+    <div className="qb-tools"><span>笔记</span>
+      <PasteClear pasteLabel="粘贴笔记" clearLabel="清空笔记" onReplace={t=>replaceField('notes',t)} onClear={()=>replaceField('notes','')} focusField={focusNotes} epoch={pasteEpoch} guardRef={pasteEpochRef}/>
     </div>
-    {!pinned&&<><textarea aria-label="复盘分析" rows={5} placeholder="写下自己的分析，或粘贴 AI 反馈和下次练习目标" value={run.analysis||''} onChange={e=>save({...run,analysis:e.target.value})}/>
+    <textarea ref={notesRef} placeholder="本套作答、分数和复盘笔记"  value={run.notes||''} onChange={e=>save({...run,notes:e.target.value})}/>
+    </div>
+    {!pinned&&<><div className="qb-tools"><span>复盘分析</span>
+      <PasteClear pasteLabel="粘贴复盘分析" clearLabel="清空复盘分析" onReplace={t=>replaceField('analysis',t)} onClear={()=>replaceField('analysis','')} focusField={focusAnalysis} epoch={pasteEpoch} guardRef={pasteEpochRef}/>
+    </div><textarea ref={analysisRef} aria-label="复盘分析" rows={5} placeholder="写下自己的分析，或粘贴 AI 反馈和下次练习目标" value={run.analysis||''} onChange={e=>save({...run,analysis:e.target.value})}/>
     <small>{failed?'保存异常':'编辑时自动保存在本机 · 新建练习时整套归档'}</small></>}
     {!pinned&&mode!=='writing'&&<details key={mode} onToggle={e=>{if(e.currentTarget.open)setImporting(true)}}><summary>粘贴 AI 复盘 · 关联本次练习</summary>
       {importing&&<BulkReview key={run.attemptId} module={mode} attemptId={run.attemptId} compact />}
@@ -369,4 +531,19 @@ export default function PracticePlan(){
         {['读','听'].map(k=><label key={k}><input type="checkbox" checked={!!done[i+k]} onChange={()=>mark({...done,[i+k]:!done[i+k]})}/>{k}</label>)}</div>)}
     </details>}
   </div>
+}
+export default function PracticePlan(){
+  const [full,setFull]=useState(()=>{
+    try{return localStorage.getItem(FULL_UI_KEY)==='1'}catch{return false}
+  })
+  function exitFull(){
+    try{localStorage.removeItem(FULL_UI_KEY)}catch{/* storage unavailable */}
+    setFull(false)
+  }
+  function enterFullMode(){
+    try{localStorage.setItem(FULL_UI_KEY,'1')}catch{/* storage unavailable */}
+    setFull(true)
+  }
+  if(full)return <FullCompanion onExit={exitFull}/>
+  return <SinglePracticePlan onEnterFull={enterFullMode}/>
 }

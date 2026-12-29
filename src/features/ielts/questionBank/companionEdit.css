@@ -1,0 +1,212 @@
+/* Single-subject companion controls.
+   Specificity: bank.css `.qb button` is (0,1,1) and wins over a bare
+   `.ce-full-btn` (0,1,0) for background/border, which left white text on
+   the elevated (white) background. All rules below are scoped under
+   `.qb.companion` (0,2,x+) so they actually take effect.
+   Colour pair: --cta/--cta-ink are the lab-shell CTA tokens —
+   saturated deep teal (#116b63) with near-white text on light,
+   mint (#72e0c3) with deep-teal ink (#0a3438) on dark. Both pairings
+   exceed WCAG 4.5:1; explicit dark rules keep mint even outside
+   .lab-shell where --cta is undefined. */
+
+.qb.companion {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Compact single header + intro copy (was eating vertical space). */
+.qb.companion > header {
+  margin-bottom: 6px;
+}
+.qb.companion > header h1 {
+  font-size: 22px;
+  line-height: 1.25;
+  margin: 0;
+}
+.qb.companion > p {
+  margin: 6px 0;
+}
+.qb.companion .qb-tools {
+  margin-bottom: 6px;
+  gap: 6px 8px;
+}
+.qb.companion .qb-card {
+  padding: 12px 14px;
+}
+
+/* Compact field buttons/inputs inside the companion only. */
+.qb.companion button {
+  padding: 6px 10px;
+  line-height: 1.35;
+}
+.qb.companion input:not([type="radio"], [type="checkbox"]) {
+  padding: 6px 9px;
+  line-height: 1.35;
+  min-width: 0;
+  max-width: 100%;
+}
+.qb.companion textarea {
+  padding: 8px 10px;
+}
+
+/* 全科计时：standout CTA, visible on light and dark. */
+.qb.companion .ce-full-btn {
+  font-weight: 700;
+  background: var(--cta, #116b63);
+  color: var(--cta-ink, #fff);
+  border: 1px solid var(--cta, #116b63);
+  padding: 6px 12px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.qb.companion .ce-full-btn:hover,
+.qb.companion .ce-full-btn:focus-visible {
+  background: var(--cta, #116b63);
+  color: var(--cta-ink, #fff);
+  border-color: var(--cta, #116b63);
+}
+[data-theme="dark"] .qb.companion .ce-full-btn {
+  background: #72e0c3;
+  color: #0a3438;
+  border-color: #72e0c3;
+}
+[data-theme="dark"] .qb.companion .ce-full-btn:hover,
+[data-theme="dark"] .qb.companion .ce-full-btn:focus-visible {
+  background: #72e0c3;
+  color: #0a3438;
+  border-color: #72e0c3;
+}
+
+/* Selected tab/control: high contrast even when disabled.
+   The active subject tab is rendered disabled={mode===id}, and
+   `.qb button:disabled` / `.lab-shell button:disabled` set
+   opacity:.5/.48 — that washed the selected tab out. (0,3,1)+ wins. */
+.qb.companion button[aria-pressed="true"] {
+  background: var(--cta, #116b63);
+  color: var(--cta-ink, #fff);
+  border-color: var(--cta, #116b63);
+  font-weight: 700;
+  opacity: 1;
+}
+.qb.companion button[aria-pressed="true"]:hover,
+.qb.companion button[aria-pressed="true"]:disabled {
+  background: var(--cta, #116b63);
+  color: var(--cta-ink, #fff);
+  border-color: var(--cta, #116b63);
+  opacity: 1;
+}
+.qb.companion button[aria-pressed="true"]:disabled {
+  cursor: default;
+}
+[data-theme="dark"] .qb.companion button[aria-pressed="true"],
+[data-theme="dark"] .qb.companion button[aria-pressed="true"]:hover,
+[data-theme="dark"] .qb.companion button[aria-pressed="true"]:disabled {
+  background: #72e0c3;
+  color: #0a3438;
+  border-color: #72e0c3;
+}
+
+/* Consistent focus rings for every companion control. */
+.qb.companion :is(button, input, textarea, select, a):focus-visible {
+  outline: 3px solid var(--color-accent, var(--brand, #08685f));
+  outline-offset: 2px;
+}
+
+/* Per-title field buttons: compact, never overflow. */
+.qb.companion .ce-mini {
+  min-width: 2.8em;
+  padding: 4px 7px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* Title rows: short timer chip + flexible title + actions on one line. */
+.qb.companion .ce-title-row {
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  gap: 6px;
+}
+.qb.companion .ce-title-row > button:first-child {
+  flex: 0 0 auto;
+  min-width: 5.2em;
+  padding: 5px 8px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.qb.companion .ce-title-row input {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 9px;
+  line-height: 1.35;
+}
+
+/* 整组粘贴 group panel: themed surface, compact. */
+.qb.companion .ce-group-panel {
+  border: 1px solid var(--color-border-soft, #cfd6e4);
+  background: var(--color-bg-elev, #fff);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin: 2px 0 8px;
+  display: grid;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+.qb.companion .ce-group-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+}
+.qb.companion .ce-group-panel p {
+  margin: 0;
+}
+
+/* Hint/error text: themed danger colour, readable in dark mode
+   (was hard-coded #b00020, too dark on the dark surface). */
+.qb.companion .ce-hint {
+  color: var(--miss, var(--red, #b42318));
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+/* Undo banner: themed soft surface (was hard-coded pale yellow
+   #fff3cd — light text on it was invisible in dark mode). */
+.qb.companion .ce-undo {
+  background: var(--color-accent-soft, #fff3cd);
+  border: 1px solid var(--color-accent-border, #d9a400);
+  border-radius: 10px;
+  color: var(--color-fg, var(--ink, #17343d));
+  padding: 5px 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.qb.companion .ce-undo-btn {
+  font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  .qb.companion .qb-card {
+    padding: 10px;
+  }
+  .qb.companion > header h1 {
+    font-size: 20px;
+  }
+  .qb.companion .ce-title-row input {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
+  .qb.companion .ce-title-row > button:first-child {
+    min-width: 4.6em;
+  }
+  .qb.companion .ce-mini {
+    min-width: 2.6em;
+    padding: 4px 6px;
+  }
+  .qb.companion .ce-full-btn {
+    width: auto;
+    flex: 0 1 auto;
+  }
+}

@@ -82,7 +82,7 @@ final class BankBridge:NSObject,WKScriptMessageHandlerWithReply {
     func userContentController(_ userContentController: WKUserContentController, didReceive message:WKScriptMessage, replyHandler:@escaping (Any?,String?)->Void){
         guard message.frameInfo.isMainFrame,message.frameInfo.request.url?.isFileURL==true,
               var input=message.body as? [String:Any],let op=input["op"] as? String,
-              ["list","start","get","save","submit","pickFile","pickAudio","media","copyTitle","checkpoint","companionApp","pin","booklet","timer","testBar","examState","floatingTimer","examTestCommand","wordClip","wordBank","personalWords","jiufenHistory","jiufenReview"].contains(op) else {replyHandler(nil,"无效操作");return}
+              ["list","start","get","save","submit","pickFile","pickAudio","media","copyTitle","checkpoint","companionApp","companionTitlePlans","pin","booklet","timer","testBar","examState","floatingTimer","examTestCommand","wordClip","wordBank","personalWords","jiufenHistory","jiufenReview"].contains(op) else {replyHandler(nil,"无效操作");return}
         do {
             if op=="wordClip" {
                 var folder=mediaFolder!
@@ -199,6 +199,14 @@ final class BankBridge:NSObject,WKScriptMessageHandlerWithReply {
                 let url=URL(fileURLWithPath:"/Applications/九分学长考雅机考平台.app")
                 replyHandler(NSWorkspace.shared.open(url) ? "ok" : "missing",nil)
                 return
+            }
+            if op=="companionTitlePlans" {
+                guard let url=Bundle.main.resourceURL?.appendingPathComponent("companion-titles.json"),
+                      let info=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+                      info.isRegularFile==true, info.isSymbolicLink != true,
+                      let size=info.fileSize, size<=131072,
+                      let text=try? String(contentsOf:url,encoding:.utf8) else {replyHandler("null",nil);return}
+                replyHandler(text,nil);return
             }
             if op=="pin",let web=message.webView,let w=web.window {
                 if input["on"] as? Bool==true {

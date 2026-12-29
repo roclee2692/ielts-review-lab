@@ -1,0 +1,42 @@
+.fc{box-sizing:border-box;max-width:100%;min-width:0;font-size:14px;line-height:1.5;color:var(--color-fg,#1d2433);overflow-wrap:anywhere}
+.fc *,.fc *::before,.fc *::after{box-sizing:border-box}
+.fc h1{font-size:20px;font-weight:750;letter-spacing:-.02em;line-height:1.25;margin:0}
+.fc h2{font-size:15px;font-weight:650;margin:8px 0 6px}
+.fc header,.fc-tools,.fc-row{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap}
+.fc header{justify-content:space-between;margin-bottom:8px}
+.fc button,.fc input:not([type=radio],[type=checkbox]),.fc textarea{border:1px solid var(--color-border-soft,#cfd6e4);border-radius:10px;padding:6px 10px;background:var(--color-bg-elev,#fff);color:inherit;max-width:100%;min-width:0;font:inherit}
+.fc button{cursor:pointer;white-space:nowrap}
+.fc button:disabled{opacity:.5;cursor:default}
+.fc button:hover{background:var(--color-accent-soft,#e6f2ee);color:var(--color-accent,#176454)}
+/* Selected segment/tab: solid CTA pair (deep teal on light, mint on dark via --cta/--cta-ink), full contrast even when disabled — the current segment is disabled while idle/other states, and opacity:.5 washed it out. */
+.fc button[aria-pressed=true]{background:var(--cta,#116b63);color:var(--cta-ink,#fff);border-color:var(--cta,#116b63);font-weight:700;opacity:1}
+.fc button[aria-pressed=true]:hover,.fc button[aria-pressed=true]:disabled{background:var(--cta,#116b63);color:var(--cta-ink,#fff);border-color:var(--cta,#116b63);opacity:1}
+.fc button[aria-pressed=true]:disabled{cursor:default}
+.fc button[aria-pressed=true] small{color:inherit}
+.fc .fc-primary{background:var(--cta,#116b63);color:var(--cta-ink,#fff);border-color:var(--cta,#116b63);font-weight:700}
+.fc .fc-primary:hover{background:var(--cta,#116b63);color:var(--cta-ink,#fff);border-color:var(--cta,#116b63)}
+[data-theme=dark] .fc button[aria-pressed=true],[data-theme=dark] .fc button[aria-pressed=true]:hover,[data-theme=dark] .fc button[aria-pressed=true]:disabled,[data-theme=dark] .fc .fc-primary,[data-theme=dark] .fc .fc-primary:hover{background:#72e0c3;color:#0a3438;border-color:#72e0c3}
+/* PT3's JSX marks the current segment inline (grey wash + currentColor outline); inline wins over the teal rules above, so segment text uses theme ink, which contrasts on the wash in both modes, and the outline picks up the same ink. Placed last + (0,4,1) to beat the :disabled/dark rules. */
+.fc .fc-seg[aria-pressed=true]{color:var(--color-fg,#17343d);border-color:var(--color-accent-border,#176454)}
+.fc button.fc-seg[aria-pressed=true]:disabled{color:var(--color-fg,#17343d)}
+.fc :is(button,input,textarea,select):focus-visible{outline:3px solid var(--color-accent,var(--brand,#08685f));outline-offset:2px}
+.fc textarea{width:100%}
+.fc input[type=number]{width:76px}
+.fc-title-input{flex:1 1 160px}
+.fc-card{background:var(--color-bg-elev,#fff);border:1px solid var(--color-border-soft,#cfd6e4);border-radius:14px;padding:10px 12px;margin-bottom:8px;min-width:0}
+.fc-current{font-size:16px;font-weight:700;line-height:1.4}
+.fc-clocks{display:flex;gap:6px 12px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.fc-clocks b{font-size:18px}
+.fc-stage-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:6px;min-width:0}
+.fc-stage-label{min-width:8em;font-weight:650;font-variant-numeric:tabular-nums}
+.fc-seg{flex:1 1 0;min-width:0;text-align:center;padding:5px 4px;font-size:12px;line-height:1.35;overflow:hidden;text-overflow:ellipsis}
+.fc-seg small{display:block;font-variant-numeric:tabular-nums;opacity:.85}
+.fc fieldset{border:1px solid var(--color-border-soft,#cfd6e4);border-radius:12px;margin:0 0 8px;padding:8px 10px;min-width:0}
+.fc legend{font-weight:650;padding:0 4px}
+.fc-row{margin-bottom:6px}
+.fc fieldset .fc-row{gap:6px}
+.fc fieldset .fc-row>span:first-child{flex:0 0 7.5em;font-variant-numeric:tabular-nums}
+.fc-alert{border:1px solid var(--color-accent-border,#b7d8cd);background:var(--color-accent-soft,#e6f2ee);border-radius:10px;padding:6px 10px;margin-bottom:8px}
+.fc pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--color-bg,#f6f8fb);border:1px solid var(--color-border-soft,#cfd6e4);border-radius:10px;padding:8px 10px;margin:6px 0;max-width:100%}
+.fc small{color:var(--color-fg-muted,#5b6575)}
+@media(max-width:480px){.fc-card{padding:8px 10px}.fc h1{font-size:18px}.fc button{padding:6px 8px}.fc-title-input{flex:1 1 110px}.fc-stage-label{min-width:0;flex:1 1 100%;font-size:13px}.fc fieldset .fc-row>span:first-child{flex-basis:6.5em}}
