@@ -60,6 +60,10 @@ async function openImportAccordion(page) {
   await page.goto('/ielts/exam')
   await page.getByTestId('fex-home').waitFor({ timeout: 30_000 })
   await page.getByTestId('fex-import-slot').waitFor()
+  // 紧凑版式须两段展开（1.0.2）：外层 fex-import-slot 的 details summary「本地导入」
+  // 默认收起，展开后才出现内层 FullPaperImport toggle「本地导入整卷（Cambridge 11–14）」，
+  // 再展开其 body 才有 C14 T1 槽位与模板/文件控件。旧版直点内层按钮的写法保留为第二步。
+  await page.getByTestId('fex-import-slot').getByText('本地导入', { exact: true }).click()
   await page.getByRole('button', { name: /本地导入整卷（Cambridge 11–14）/ }).click()
   await page.getByText('C14 T1 · 未导入').waitFor()
 }

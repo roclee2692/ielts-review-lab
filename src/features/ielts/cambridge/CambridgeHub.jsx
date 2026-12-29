@@ -1,17 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useInRouterContext } from 'react-router-dom'
-
-// 本中心可能被无 Router 的隔离场景直接渲染：有 Router 时用 Link（hash/browser 双模式正确），
-// 无 Router 时退回普通锚点，保证组件契约不依赖外层挂载方式。
-function OnlineLink({ to, className, testId, 'data-testid': dataTestId, children }) {
-  const inRouter = useInRouterContext()
-  // Callers pass data-testid in JSX; also accept the legacy testId prop.
-  const resolvedTestId = dataTestId ?? testId
-  if (!inRouter) {
-    return <a className={className} data-testid={resolvedTestId} href={to}>{children}</a>
-  }
-  return <Link className={className} data-testid={resolvedTestId} to={to}>{children}</Link>
-}
 import {
   Badge,
   Button,
@@ -43,6 +30,27 @@ import {
   summarizeCambridgeInventory,
 } from './sourceCatalog.js'
 
+// 旧版答题卡只在本机 localStorage 中（前缀 cambridge-room:v1:）。本中心不在
+// 渲染时读取它们：只有用户点「导出旧答题卡备份」时才扫描并导出，
+// 且全过程只读、从不改动或删除原记录。
+const LEGACY_DRAFT_PREFIX = 'cambridge-room:v1:'
+
+function collectLegacyDraftBackup(storage) {
+  const drafts = {}
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i)
+    if (!key || !key.startsWith(LEGACY_DRAFT_PREFIX)) continue
+    const raw = storage.getItem(key)
+    if (raw == null) continue
+    try {
+      drafts[key] = JSON.parse(raw)
+    } catch {
+      drafts[key] = raw
+    }
+  }
+  return drafts
+}
+
 const STATUS_BADGE = Object.freeze({
   verified: { label: '已核验', tone: 'success' },
   'ocr-review-required': { label: '需OCR复核', tone: 'warning' },
@@ -63,8 +71,7 @@ export default function CambridgeHub({ onStartExam, importedTests, onImportsChan
   const effectiveImports = importedTests ?? localImports
 
   const [examMode, setExamMode] = useState('practice')
-  const [onlineBook, setOnlineBook] = useState(14)
-  const [onlineTest, setOnlineTest] = useState(1)
+  const [legacyBackupStatus, setLegacyBackupStatus] = useState(null)
   const [bookFilter, setBookFilter] = useState('all')
   const [showC21Optional, setShowC21Optional] = useState(false)
 
@@ -233,58 +240,73 @@ export default function CambridgeHub({ onStartExam, importedTests, onImportsChan
     }
   }
 
+  function handleExportLegacyDrafts() {
+    let drafts
+    try {
+      drafts = collectLegacyDraftBackup(window.localStorage)
+    } catch {
+      setLegacyBackupStatus('无法读取本机旧答题卡备份（存储不可用）。')
+      return
+    }
+    const keys = Object.keys(drafts)
+    if (keys.length === 0) {
+      setLegacyBackupStatus('未找到旧答题卡备份，本机记录未改动。')
+      return
+    }
+    const payload = JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        source: 'cambridge-room:v1 legacy drafts (local only)',
+        drafts,
+      },
+      null,
+      2,
+    )
+    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'cambridge-legacy-drafts-backup.json'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setLegacyBackupStatus(`已导出 ${keys.length} 项旧答题卡备份到本机文件，原记录未改动。`)
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="CAMBRIDGE IELTS 11–14 · ACADEMIC ONLY"
         title="剑桥真题本地中心与多格式导入器"
-        description="Academic 剑桥雅思 11–14（16 套：48 篇阅读 / 640 题、64 段听力 / 640 题、32 篇写作）。本仓库不含版权真题正文或原声，所有真实套题计数均按本地已导入且核验通过的数据诚实统计；「本地未导入」只表示本地尚无该套，不影响在线开考。"
+        description="Academic 剑桥雅思 11–14（16 套：48 篇阅读 / 640 题、64 段听力 / 640 题、32 篇写作）。本仓库不含版权真题正文或原声，所有真实套题计数均按本地已导入且核验通过的数据诚实统计；「本地未导入」只表示本地尚无该套，可用下方导入器补入。"
       />
 
-      {/* 0. 在线快速开始：无需导入即可开考（第三方题源，本地答题卡） */}
-      <Panel>
-        <SectionTitle
-          title="剑桥 11–14 · 在线做题（无需导入）"
-          hint="选好册与 Test 后一键在线开考；下方 16 张卡片也各有一键入口。"
-          action={
-            <OnlineLink
-              className="btn-primary"
-              data-testid="cambridge-online-quickstart-start"
-              to={`/ielts/online?book=${onlineBook}&test=${onlineTest}`}
-            >
-              在线开考
-            </OnlineLink>
-          }
-        />
-        <div className="flex flex-wrap items-center gap-3" data-testid="cambridge-online-quickstart">
-          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
-            册
-            <Select
-              aria-label="在线开考册号"
-              data-testid="cambridge-online-book"
-              value={onlineBook}
-              onChange={e => setOnlineBook(Number(e.target.value))}
-            >
-              {[11, 12, 13, 14].map(book => <option key={book} value={book}>剑 {book}</option>)}
-            </Select>
-          </label>
-          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
-            Test
-            <Select
-              aria-label="在线开考套号"
-              data-testid="cambridge-online-test"
-              value={onlineTest}
-              onChange={e => setOnlineTest(Number(e.target.value))}
-            >
-              {[1, 2, 3, 4].map(test => <option key={test} value={test}>Test {test}</option>)}
-            </Select>
-          </label>
-          <span className="text-xs font-semibold text-fg" data-testid="cambridge-online-disclosure">
-            在线题源由第三方提供 · 需联网 · 本地答题卡
+      {/* 0. 旧答题卡备份：仅在用户点击后才读取本机旧记录并导出，从不改动原记录 */}
+      <details
+        className="rounded-xl border border-border-soft bg-surface-mid px-3.5 py-2"
+        data-testid="legacy-draft-backup"
+      >
+        <summary className="cursor-pointer text-xs font-semibold text-fg-muted">旧答题卡备份</summary>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="inline-flex h-[32px] items-center rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-fg transition hover:border-accent-border hover:text-accent"
+            data-testid="legacy-draft-export-btn"
+            onClick={handleExportLegacyDrafts}
+          >
+            导出旧答题卡备份
+          </button>
+          <span className="text-[11px] text-fg-faint">
+            仅在点击后读取本机旧版答题卡并导出为文件，不自动读取、不修改原记录。
           </span>
-          <span className="text-[11px] text-fg-faint">在线页不计入本地已导入 / 官方真题数；「未导入」指本地导入状态，与在线无关。</span>
         </div>
-      </Panel>
+        {legacyBackupStatus && (
+          <p className="mt-2 text-xs font-semibold text-fg" role="status" data-testid="legacy-draft-backup-status">
+            {legacyBackupStatus}
+          </p>
+        )}
+      </details>
 
       {/* 1. 本地库存诚实盘点看板 */}
       <Panel>
@@ -302,7 +324,7 @@ export default function CambridgeHub({ onStartExam, importedTests, onImportsChan
           <StatTile
             label="已核验真题套数（剑 11–14）"
             value={`${inventory.verifiedRealTests}/${inventory.targetTests}`}
-            hint={`本地未导入 ${inventory.unimportedTests} 套 · 部分导入 ${inventory.incompleteTests} 套（在线开考不受本地导入状态影响）`}
+            hint={`本地未导入 ${inventory.unimportedTests} 套 · 部分导入 ${inventory.incompleteTests} 套`}
             tone={inventory.verifiedRealTests > 0 ? 'success' : 'accent'}
           />
           <StatTile
@@ -668,30 +690,6 @@ export default function CambridgeHub({ onStartExam, importedTests, onImportsChan
                     )
                   })}
                 </div>
-
-                {!testItem.optional && (
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border-soft pt-2.5">
-                    <OnlineLink
-                      className="btn-primary"
-                      data-testid={`cambridge-online-${testItem.testId}`}
-                      to={`/ielts/online?book=${testItem.book}&test=${testItem.test}`}
-                    >
-                      在线开考
-                    </OnlineLink>
-                    <a
-                      className="text-xs font-semibold text-accent underline-offset-2 hover:underline"
-                      data-testid={`cambridge-online-external-${testItem.testId}`}
-                      href={`https://cambridgeielts.org/cambridge-ielts-${testItem.book}/test-${testItem.test}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      外部原页备用
-                    </a>
-                    <span className="text-[11px] text-fg-faint">
-                      在线开考无需本地导入；上方状态为本地导入状态。第三方题源 · 需联网 · 本地答题卡
-                    </span>
-                  </div>
-                )}
 
                 {(() => {
                   const importedBundle = buildExamBundleFromImportedTest(effectiveImports?.[testItem.testId])

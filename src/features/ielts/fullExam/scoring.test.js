@@ -133,6 +133,17 @@ describe('isCorrectAnswer · 类型归一与 A–Z 键', () => {
     expect(isCorrectAnswer(q({ type: 'gap', key: '' }), 'causeway')).toBe(false)
     expect(isCorrectAnswer(q({ type: 'gap', key: 'causeway' }), null)).toBe(false)
   })
+
+  it('accepts numeric thousands separators equivalently, without broad lenience', () => {
+    expect(isCorrectAnswer(q({ type: 'gap', key: '1,500' }), '1500')).toBe(true)
+    expect(isCorrectAnswer(q({ type: 'gap', key: '1,500' }), '1,500')).toBe(true)
+    expect(isCorrectAnswer(q({ type: 'gap', key: '1500' }), '1,500')).toBe(true)
+    expect(isCorrectAnswer(q({ type: 'gap', key: '25,000,000' }), '25000000')).toBe(true)
+    expect(isCorrectAnswer(q({ type: 'gap', key: '1,500/1500 metres' }), '1500')).toBe(true)
+    expect(isCorrectAnswer(q({ type: 'gap', key: '1,500' }), '150')).toBe(false)
+    expect(isCorrectAnswer(q({ type: 'gap', key: '1,500' }), '15,00')).toBe(false)
+    expect(isCorrectAnswer(q({ type: 'gap', key: 'causeway' }), 'causeways')).toBe(false)
+  })
 })
 
 describe('scoreSection', () => {
@@ -147,6 +158,54 @@ describe('scoreSection', () => {
     expect(result.correct).toBe(2)
     expect(result.items.map(item => item.correct)).toEqual([true, true, false])
     expect(result.items[0]).toMatchObject({ id: 'a', answer: 'shed', key: 'shed', explanation: 'e1' })
+  })
+
+  it('scores a mirrored answerGroup pair in either order, one point each', () => {
+    const questions = [
+      q({ id: 'a', number: 5, type: 'mcq', key: 'A', prompt: 'p5', answerGroup: 'pair-1' }),
+      q({ id: 'b', number: 6, type: 'mcq', key: 'B', prompt: 'p6', answerGroup: 'pair-1' }),
+      q({ id: 'c', number: 7, type: 'gap', key: 'harbour', prompt: 'p7' }),
+    ]
+    const swapped = scoreSection(questions, { a: 'B', b: 'A', c: 'Harbour' })
+    expect(swapped.correct).toBe(3)
+    expect(swapped.items.map(item => item.correct)).toEqual([true, true, true])
+    expect(swapped.items.map(item => item.answerGroup)).toEqual(['pair-1', 'pair-1', ''])
+
+    const straight = scoreSection(questions, { a: 'A', b: 'B' })
+    expect(straight.correct).toBe(2)
+    expect(straight.items.map(item => item.correct)).toEqual([true, true, false])
+  })
+
+  it('never double-credits one answer value inside an answerGroup pair', () => {
+    const questions = [
+      q({ id: 'a', number: 5, type: 'gap', key: 'north', prompt: 'p5', answerGroup: 'pair-2' }),
+      q({ id: 'b', number: 6, type: 'gap', key: 'south', prompt: 'p6', answerGroup: 'pair-2' }),
+    ]
+    const repeated = scoreSection(questions, { a: 'north', b: 'north' })
+    expect(repeated.correct).toBe(1)
+    expect(repeated.items.filter(item => item.correct)).toHaveLength(1)
+
+    const oneRight = scoreSection(questions, { a: 'south', b: 'east' })
+    expect(oneRight.correct).toBe(1)
+  })
+
+  it('honours "/" alternative keys when matching a swapped pair', () => {
+    const questions = [
+      q({ id: 'a', number: 5, type: 'gap', key: 'north/northern', prompt: 'p5', answerGroup: 'pair-3' }),
+      q({ id: 'b', number: 6, type: 'gap', key: 'south', prompt: 'p6', answerGroup: 'pair-3' }),
+    ]
+    const result = scoreSection(questions, { a: 'south', b: 'northern' })
+    expect(result.correct).toBe(2)
+    expect(result.items.map(item => item.correct)).toEqual([true, true])
+  })
+
+  it('keeps ungrouped questions scored independently', () => {
+    const questions = [
+      q({ id: 'a', number: 1, type: 'gap', key: 'shed', prompt: 'p1' }),
+      q({ id: 'b', number: 2, type: 'gap', key: 'shed', prompt: 'p2' }),
+    ]
+    const result = scoreSection(questions, { a: 'shed', b: 'shed' })
+    expect(result.correct).toBe(2)
   })
 })
 

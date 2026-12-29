@@ -24,7 +24,7 @@ function RouteProbe() {
 
 const examEvent = active => new CustomEvent('ielts-exam-active', { detail: { active } })
 
-describe('IeltsShell 完整模考入口', () => {
+describe('IeltsShell 模考入口', () => {
   beforeEach(() => {
     delete document.documentElement.dataset.examActive
   })
@@ -32,11 +32,11 @@ describe('IeltsShell 完整模考入口', () => {
     delete document.documentElement.dataset.examActive
   })
 
-  test('完整模考 is the exact label of the first rail link, before the collapsed groups', () => {
+  test('模考 is the exact label of the first rail link, before the collapsed groups', () => {
     renderShell('/ielts')
-    const examLink = screen.getByRole('link', { name: '完整模考' })
+    const examLink = screen.getByRole('link', { name: '模考' })
     expect(examLink.getAttribute('href')).toBe('/ielts/exam')
-    expect(examLink.getAttribute('title')).toBe('完整模考')
+    expect(examLink.getAttribute('title')).toBe('模考')
     const nav = screen.getByRole('navigation', { name: '雅思模块导航' })
     const firstLink = nav.querySelector('a')
     expect(firstLink).toBe(examLink)
@@ -48,25 +48,41 @@ describe('IeltsShell 完整模考入口', () => {
     ).toBeLessThan(
       Array.from(nav.querySelectorAll('a,button')).indexOf(firstGroupButton),
     )
-    // The old buried entry no longer competes under a group.
-    expect(screen.queryByRole('link', { name: '模考中心' })?.getAttribute('href')).toBe('/ielts/cambridge')
+    // No duplicate exam products: advanced routes keep their wiring under 练习 with new labels.
+    expect(screen.queryByRole('link', { name: '模考中心' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '阅读模考' })).toBeNull()
+    expect(screen.queryByText('精选模考')).toBeNull()
+    expect(screen.getByRole('link', { name: '本地练习' }).getAttribute('href')).toBe('/ielts/cambridge')
+    expect(screen.getByRole('link', { name: '阅读分篇' }).getAttribute('href')).toBe('/ielts/mock')
+    expect(screen.getByRole('link', { name: '导入与组卷' }).getAttribute('href')).toBe('/ielts/curated')
+    const examLinks = screen.getAllByRole('link', { name: '模考' })
+    expect(examLinks).toHaveLength(1)
+  })
+
+  test('a saved pin cannot duplicate the permanent 模考 link', () => {
+    localStorage.setItem('lab-pins', JSON.stringify(['/ielts/exam', '/ielts/companion']))
+    renderShell('/ielts')
+    const nav = screen.getByRole('navigation', { name: '雅思模块导航' })
+    const examHrefs = Array.from(nav.querySelectorAll('a')).filter(a => a.getAttribute('href') === '/ielts/exam')
+    expect(examHrefs).toHaveLength(1)
+    localStorage.removeItem('lab-pins')
   })
 
   test('rail keeps the exact label text and tooltip when collapsed to icon width', () => {
     renderShell('/ielts/exam')
     // Collapse through the real toolbar toggle (storage-backed state is unavailable in jsdom).
     fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }))
-    const examLink = screen.getByRole('link', { name: '完整模考' })
+    const examLink = screen.getByRole('link', { name: '模考' })
     expect(examLink.className).toContain('rail-exam-cta')
     expect(examLink.getAttribute('aria-current')).toBe('page')
     const label = examLink.querySelector('span')
-    expect(label?.textContent).toBe('完整模考')
+    expect(label?.textContent).toBe('模考')
   })
 
   test('nav no longer claims 精选20套', () => {
     renderShell('/ielts')
     expect(screen.queryByText('精选20套')).toBeNull()
-    expect(screen.getByRole('link', { name: '九分与组卷' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '导入与组卷' })).toBeTruthy()
   })
 
   test('document event ielts-exam-active hides toolbar and rail, then restores them', () => {

@@ -852,13 +852,22 @@ extension Lab {
     await until(()=>titleInputs().length===9&&titleInputs().every(i=>i.value==='')&&document.querySelector('[aria-label="写作 Task 1 草稿"]')?.value===''&&document.querySelector('[aria-label="写作 Task 2 草稿"]')?.value===''&&document.querySelector('[aria-label="全科笔记"]')?.value==='','reset all blank')
     ;(await until(()=>btn('撤销重计'),'undo reset button')).click()
     await until(()=>{const t=titleInputs().map(i=>i.value);return t.length===9&&t.slice(0,7).every((v,i)=>v===filled7[i])&&t[7]===name1&&t[8]===name2&&document.querySelector('[aria-label="写作 Task 1 草稿"]')?.value===draft1&&document.querySelector('[aria-label="写作 Task 2 草稿"]')?.value===draft2},'undo restores all')
+    // Offline shelf only (no playing, no start clicks): the exam shelf must
+    // offer its local controls with no online CTA/links or remote frames;
+    // the legacy /ielts/cambridge shelf is a local inventory, not online cards.
+    const remoteFrames=()=>[...document.querySelectorAll('iframe')].some(f=>/^https?:/i.test(f.getAttribute('src')||''))
+    const onlineLinks=()=>[...document.querySelectorAll('a[href*="/ielts/online"]')]
     location.hash='/ielts/exam'
-    await until(()=>{const a=document.querySelector('[data-testid="fex-online-start"]');return a&&a.textContent.trim()==='在线开考'&&(a.getAttribute('href')||'').includes('/ielts/online?book=')},'exam online CTA')
-    if(!/^#\/ielts\/exam(?:[/?#]|$)/.test(location.hash))throw Error('exam CTA navigated away')
+    await until(()=>document.querySelector('[data-testid="fex-home"]'),'exam offline shelf')
+    if(onlineLinks().length)throw Error('exam online links still present')
+    if(remoteFrames())throw Error('exam remote iframe present')
+    if(!document.querySelector('[data-testid="fex-import-details"]'))throw Error('local import slot missing')
+    if(!/^#\/ielts\/exam(?:[/?#]|$)/.test(location.hash))throw Error('exam shelf navigated away')
     location.hash='/ielts/cambridge'
-    const directLinks=()=>[...document.querySelectorAll('a[data-testid^="cambridge-online-"]')].filter(a=>{const id=a.getAttribute('data-testid')||'';return id!=='cambridge-online-quickstart-start'&&!id.startsWith('cambridge-online-external-')&&(a.getAttribute('href')||'').includes('/ielts/online?book=')})
-    await until(()=>directLinks().length===16&&new Set(directLinks().map(a=>a.getAttribute('href'))).size===16,'cambridge 16 direct links')
-    return 'companion-qa OK plans='+planCount+' filled7=true synthetic=true resetBlank=true undoRestored=true examCTA=true cambridgeLinks='+directLinks().length
+    await until(()=>document.querySelector('[data-testid="cambridge-honest-summary"]'),'cambridge offline shelf')
+    if(onlineLinks().length)throw Error('cambridge online links still present')
+    if(remoteFrames())throw Error('cambridge remote iframe present')
+    return 'companion-qa OK plans='+planCount+' filled7=true synthetic=true resetBlank=true undoRestored=true offlineShelf=true onlineLinks=0'
     """#
 
     static var testScript: String {

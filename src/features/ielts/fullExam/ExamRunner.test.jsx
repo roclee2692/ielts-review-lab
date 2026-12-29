@@ -14,10 +14,19 @@
 //   剪贴板降级文本跨次运行不残留
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+vi.mock('./paperLibrary.js', () => ({
+  // 模拟注册表精确身份：仅带 __fixtureBundled 标记的合成夹具对象可信（生产代码只调用 isBundledPaper）。
+  isBundledPaper: exam => exam?.__fixtureBundled === true,
+  getBundledPaper: () => null,
+  BUNDLED_PAPERS: [],
+  UNIT_PAPERS: [],
+}))
+
 import ExamRunner from './ExamRunner.jsx'
 import { LISTENING_AUDIO_MANIFEST } from './audioManifest.js'
 import { C14_T1_SAMPLE_EXAM as EXAM } from '../cambridge/c14t1Sample.js'
 import {
+  PAIRED_STAGES,
   startExam,
   advance,
   saveSnapshot,
@@ -356,6 +365,9 @@ describe('返回选卷（onBack）', () => {
     primeSnapshot(makeFinishedState())
     const { onBack } = renderRunner()
     await waitFor(() => expect(screen.getByText('模考成绩')).toBeTruthy())
+    // 三阶段整卷成绩：仅听/读两卡估分，写作词数卡绝不估分。
+    expect(document.querySelectorAll('.exam-scorecard-band')).toHaveLength(2)
+    expect(screen.queryByText(/写作 Task.*估分/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '返回选卷' }))
     expect(onBack).toHaveBeenCalledTimes(1)
     expect(loadSnapshot()?.attemptId).toBeTruthy() // 成绩记录不因返回选卷而丢失
@@ -701,6 +713,30 @@ describe('写作末字符同步落盘（早于流转/交锁）', () => {
     // 锁已交还，其他窗口可接管
     expect(window.localStorage.getItem(`${EXAM_SNAPSHOT_KEY}::lock::owner`)).toBeNull()
   })
+
+  test('每次输入即同步写快照：不等 rAF/React 回显，末字符已在持久快照中', async () => {
+    primeSnapshot(writingStage())
+    renderRunner()
+    await waitFor(() => expect(stageOf()).toBe('writing'))
+    const taskId = EXAM.writing.task1.id
+    const area = screen.getByLabelText('Writing Task 1 作文输入区')
+    fireEvent.change(area, { target: { value: 'instant tail' } })
+    expect(loadSnapshot()?.data?.writing?.answers?.[taskId]).toBe('instant tail')
+    fireEvent.change(area, { target: { value: 'instant tail plus more' } })
+    expect(loadSnapshot()?.data?.writing?.answers?.[taskId]).toBe('instant tail plus more')
+  })
+
+  test('写作中暂停：滞后 React 状态不覆盖已同步落盘的最新草稿，暂停快照仍含末字符', async () => {
+    primeSnapshot(writingStage())
+    renderRunner()
+    await waitFor(() => expect(stageOf()).toBe('writing'))
+    const taskId = EXAM.writing.task1.id
+    const area = screen.getByLabelText('Writing Task 1 作文输入区')
+    fireEvent.change(area, { target: { value: 'tail before pause' } })
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+    await waitFor(() => expect(loadSnapshot()?.pausedAt).not.toBeNull())
+    expect(loadSnapshot()?.data?.writing?.answers?.[taskId]).toBe('tail before pause')
+  })
 })
 
 describe('写作重新取锁收养与陈旧标签页绝不写入', () => {
@@ -750,6 +786,20 @@ describe('写作重新取锁收养与陈旧标签页绝不写入', () => {
     expect(loadSnapshot()?.data?.writing?.answers?.[EXAM.writing.task1.id]).toBe('newer owner progress')
     expect(JSON.parse(window.localStorage.getItem(lockOwnerKey)).ownerId).toBe('tab-other')
   })
+
+  test('被接管后的陈旧标签页：逐键同步写入同样受限，绝不覆盖新主快照或锁主', async () => {
+    const base = writingStage()
+    primeSnapshot(base)
+    renderRunner()
+    await waitFor(() => expect(stageOf()).toBe('writing'))
+    const area = screen.getByLabelText('Writing Task 1 作文输入区')
+    fireEvent.change(area, { target: { value: 'stale local draft' } })
+    primeSnapshot(withWritingAnswer(base, 'newer owner progress'))
+    window.localStorage.setItem(lockOwnerKey, JSON.stringify({ ownerId: 'tab-other', heartbeatAt: Date.now() }))
+    fireEvent.change(area, { target: { value: 'stale tab types after takeover' } })
+    expect(loadSnapshot()?.data?.writing?.answers?.[EXAM.writing.task1.id]).toBe('newer owner progress')
+    expect(JSON.parse(window.localStorage.getItem(lockOwnerKey)).ownerId).toBe('tab-other')
+  })
 })
 
 describe('导入卷恢复与跨卷接管竞态', () => {
@@ -787,5 +837,125 @@ describe('导入卷恢复与跨卷接管竞态', () => {
     await waitFor(() => expect(screen.getByRole('alertdialog').textContent).toContain('没有清除或覆盖它'))
     expect(loadSnapshot()?.attemptId).toBe(foreign.attemptId)
     expect(stageMounted()).toBe(false)
+  })
+})
+
+describe('可信听读连考（合成 paired 夹具，40/40）', () => {
+  const gapQs = (prefix, count, startNumber) => Array.from({ length: count }, (_, i) => ({
+    id: `${prefix}-${startNumber + i}`,
+    number: startNumber + i,
+    type: 'gap',
+    prompt: `${prefix} synthetic prompt ${startNumber + i}: ______.`,
+    key: 'alpha',
+  }))
+  function makePairedFixture({ id = 'j01', bundled = true } = {}) {
+    return {
+      id,
+      kind: 'paired',
+      title: 'Synthetic Paired Fixture',
+      source: 'fixture-source',
+      isSyntheticSample: false,
+      ...(bundled ? { __fixtureBundled: true } : {}),
+      durationMinutes: { listening: 30, reading: 60 },
+      audioManifest: {
+        reviewSeconds: 120,
+        parts: [1, 2, 3, 4].map(part => ({ part, file: `${id}/part${part}.mp3`, durationSec: 60 })),
+      },
+      listening: {
+        totalQuestions: 40,
+        parts: [1, 2, 3, 4].map(part => ({
+          part,
+          title: `Synthetic Paired Listening Part ${part}`,
+          questions: gapQs(`paired-l${part}`, 10, (part - 1) * 10 + 1),
+        })),
+      },
+      reading: {
+        totalQuestions: 40,
+        passages: [1, 2, 3].map(part => ({
+          part,
+          title: `Synthetic Paired Passage ${part}`,
+          passage: 'A synthetic passage about coastal paths and harbour lights used only for component tests of paired listening and reading flow.',
+          questions: gapQs(`paired-r${part}`, part === 3 ? 14 : 13, part === 1 ? 1 : part === 2 ? 14 : 27),
+        })),
+      },
+    }
+  }
+  const stageTabTexts = () => [...document.querySelectorAll('.exam-stagetab')].map(node => node.textContent)
+
+  test('可信 paired：预检明示无写作，听力→阅读直接交卷，成绩与 AI 提示词均无写作项', async () => {
+    const paired = makePairedFixture()
+    render(<ExamRunner exam={paired} onBack={vi.fn()} />)
+    expect(screen.getByText(/阅读结束后直接交卷（本套无写作）/)).toBeTruthy()
+    expect(screen.queryByText(/写作 60 分钟/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('radio', { name: /练习模式/ }))
+    startExamNow()
+    await awaitLock()
+    expect(stageOf()).toBe('listening')
+    expect(stageTabTexts()).toEqual(['听力', '阅读'])
+
+    fireEvent.click(screen.getByRole('button', { name: /结束听力/ }))
+    fireEvent.click(screen.getByRole('button', { name: '确认结束听力？' }))
+    await waitFor(() => expect(stageOf()).toBe('reading'))
+
+    fireEvent.click(screen.getByRole('button', { name: /结束阅读/ }))
+    fireEvent.click(screen.getByRole('button', { name: '确认结束阅读？' }))
+    await waitFor(() => expect(screen.getByText('模考成绩')).toBeTruthy())
+    expect(screen.queryByText(/写作 Task/)).toBeNull()
+    expect(document.querySelector('.exam-writing-evidence')).toBeNull()
+    // 完整 40/40 的听/读成绩卡：实测分 + 用时之外追加估分（本夹具 0 对 → 估分 0.0），
+    // 每卡带练习参考 tooltip；无写作卡，故全页恰好两处估分。
+    expect(screen.getAllByText('0/40')).toHaveLength(2)
+    const bandEls = [...document.querySelectorAll('.exam-scorecard-band')]
+    expect(bandEls.map(el => el.textContent)).toEqual(['估分 0.0', '估分 0.0'])
+    expect(bandEls.every(el => el.getAttribute('title') === '仅供练习参考，实际换算随试卷而异')).toBe(true)
+
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true })
+    fireEvent.click(screen.getByRole('button', { name: '复制 AI 复盘提示词' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const promptText = writeText.mock.calls[0][0]
+    expect(promptText).toContain('听力作答（40 题）')
+    expect(promptText).not.toContain('写作原文')
+    expect(promptText).not.toContain('写作词数')
+    expect(promptText).not.toContain('写作 60')
+
+    await waitFor(() => expect(loadAttemptHistory()).toHaveLength(1))
+    expect(loadAttemptHistory()[0].results.writing).toEqual([])
+    expect(Object.keys(loadAttemptHistory()[0].results.stageSeconds).sort()).toEqual(['listening', 'reading'])
+  })
+
+  test('可信 paired 快照恢复：阅读阶段重入直达阅读，交卷后退出清草稿但保留无写作历史', async () => {
+    const paired = makePairedFixture()
+    let state = startExam({ exam: paired, strict: false, stages: PAIRED_STAGES, wallNow: () => Date.now() })
+    state = advance(state, { fromStage: 'listening', wallNow: () => Date.now() })
+    primeSnapshot(state)
+    render(<ExamRunner exam={paired} onBack={vi.fn()} />)
+    await waitFor(() => expect(stageOf()).toBe('reading'))
+    expect(stageTabTexts()).toEqual(['听力', '阅读'])
+
+    fireEvent.click(screen.getByRole('button', { name: /结束阅读/ }))
+    fireEvent.click(screen.getByRole('button', { name: '确认结束阅读？' }))
+    await waitFor(() => expect(screen.getByText('模考成绩')).toBeTruthy())
+    await waitFor(() => expect(loadAttemptHistory()).toHaveLength(1))
+
+    fireEvent.click(screen.getByRole('button', { name: '退出并清除草稿（历史成绩保留）' }))
+    expect(screen.getByRole('button', { name: '开始考试' })).toBeTruthy()
+    expect(loadSnapshot()).toBeNull()
+    expect(loadAttemptHistory()[0].results.writing).toEqual([])
+  })
+
+  test('同形不可信残卷（缺写作）绝不进连考路径：仍走标准三阶段', async () => {
+    const partial = makePairedFixture({ id: 'imported-partial-fixture', bundled: false })
+    render(<ExamRunner exam={partial} onBack={vi.fn()} />)
+    expect(screen.getByText(/写作 60 分钟/)).toBeTruthy()
+    expect(screen.queryByText(/本套无写作/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('radio', { name: /练习模式/ }))
+    startExamNow()
+    await awaitLock()
+    expect(stageOf()).toBe('listening')
+    expect(stageTabTexts()).toEqual(['听力', '阅读', '写作'])
+    expect(loadSnapshot()?.stages).toEqual(['listening', 'reading', 'writing'])
   })
 })

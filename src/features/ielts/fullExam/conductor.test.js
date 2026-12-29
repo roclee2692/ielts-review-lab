@@ -22,6 +22,8 @@ import {
   EXAM_HISTORY_KEY,
   stageDurationMs,
   flattenQuestions,
+  PAIRED_STAGES,
+  resolveExamStages,
 } from './conductor.js'
 
 const MIN = 60 * 1000
@@ -420,5 +422,91 @@ describe('卷面结构基线', () => {
     expect(stageDurationMs(EXAM, 'listening')).toBe(30 * MIN)
     expect(stageDurationMs(EXAM, 'reading')).toBe(60 * MIN)
     expect(stageDurationMs(EXAM, 'writing')).toBe(60 * MIN)
+  })
+})
+
+describe('可信听读连考两阶段（合成夹具）', () => {
+  const qs = (prefix, n, start = 1) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${start + i}`, number: start + i, key: 'alpha' }))
+  function makePairedExam({ listeningCount = 40, readingCount = 40 } = {}) {
+    return {
+      id: 'j01',
+      kind: 'paired',
+      title: 'Synthetic Paired Fixture',
+      durationMinutes: { listening: 30, reading: 60 },
+      listening: {
+        totalQuestions: listeningCount,
+        parts: [1, 2, 3, 4].map(part => {
+          const base = Math.floor(listeningCount / 4)
+          const count = part < 4 ? base : listeningCount - base * 3
+          return { part, questions: qs(`pl${part}`, count) }
+        }),
+      },
+      reading: {
+        totalQuestions: readingCount,
+        passages: [1, 2, 3].map(part => ({
+          part,
+          questions: qs(`pr${part}`, part === 3 ? readingCount - 26 : 13),
+        })),
+      },
+    }
+  }
+
+  it('只有可信完整 paired 卷派生两阶段；不可信同形卷与残卷一律回三阶段', () => {
+    const paired = makePairedExam()
+    // 维度校正：四部分各 10 题、阅读 13+13+14=40。
+    expect(flattenQuestions(paired, 'listening')).toHaveLength(40)
+    expect(flattenQuestions(paired, 'reading')).toHaveLength(40)
+    expect(resolveExamStages(paired, { trustedPaired: true })).toEqual(PAIRED_STAGES)
+    expect(resolveExamStages(paired, { trustedPaired: false })).toEqual(STAGES)
+    expect(resolveExamStages(paired)).toEqual(STAGES)
+    expect(resolveExamStages(makePairedExam({ listeningCount: 39 }), { trustedPaired: true })).toEqual(STAGES)
+    expect(resolveExamStages({ ...paired, kind: 'unit' }, { trustedPaired: true })).toEqual(STAGES)
+    expect(resolveExamStages(EXAM, { trustedPaired: true })).toEqual(STAGES)
+  })
+
+  it('两阶段流转：听力→阅读→直接交卷，无写作阶段/证据/用时', () => {
+    const paired = makePairedExam()
+    let state = startExam({ exam: paired, strict: false, stages: PAIRED_STAGES, wallNow: () => T0 })
+    expect(state.stages).toEqual(['listening', 'reading'])
+    state = advance(state, { fromStage: 'listening', wallNow: () => T0 + 10 * MIN })
+    expect(currentStage(state)).toBe('reading')
+    state = advance(state, { fromStage: 'reading', exam: paired, wallNow: () => T0 + 40 * MIN })
+    expect(state.phase).toBe('finished')
+    expect(state.results.writing).toEqual([])
+    expect(Object.keys(state.results.stageSeconds).sort()).toEqual(['listening', 'reading'])
+    expect(state.results.expired).not.toHaveProperty('writing')
+    expect(state.results.listening.total).toBe(40)
+    expect(state.results.reading.total).toBe(40)
+  })
+
+  it('两阶段阅读超时直接交卷（tick 不进写作），快照往返保留阶段表', () => {
+    const paired = makePairedExam()
+    let state = startExam({ exam: paired, strict: true, stages: PAIRED_STAGES, wallNow: () => T0 })
+    state = advance(state, { fromStage: 'listening', wallNow: () => T0 + 5 * MIN })
+    const finished = tickExam(state, paired, state.deadline.reading + 90 * MIN)
+    expect(finished.phase).toBe('finished')
+    expect(finished.results.writing).toEqual([])
+    expect(finished.results.expired).toEqual({ listening: false, reading: true })
+
+    const storage = memoryStorage()
+    expect(saveSnapshot(state, storage).ok).toBe(true)
+    const loaded = loadSnapshot(storage)
+    expect(loaded.stages).toEqual(['listening', 'reading'])
+    expect(currentStage(loaded)).toBe('reading')
+    // 两阶段快照 stageIndex=2 越界应拒绝；标准三阶段快照不受影响。
+    storage.setItem('irl-exam-session-v2', JSON.stringify({ ...state, stageIndex: 2 }))
+    expect(loadSnapshot(storage)).toBeNull()
+  })
+
+  it('旧快照（无 stages 字段）回落三阶段，行为不变', () => {
+    const storage = memoryStorage()
+    const legacy = runningInReading()
+    delete legacy.stages
+    expect(saveSnapshot(legacy, storage).ok).toBe(true)
+    const loaded = loadSnapshot(storage)
+    expect(currentStage(loaded)).toBe('reading')
+    const finished = tickExam(loaded, EXAM, loaded.deadline.reading + 75 * MIN)
+    expect(finished.phase).toBe('finished')
+    expect(finished.results.writing).toHaveLength(2)
   })
 })

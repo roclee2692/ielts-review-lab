@@ -365,6 +365,61 @@
   color: var(--exam-warn);
 }
 
+.exam-runner .exam-scorecard-elapsed {
+  font-size: 12px;
+  color: var(--exam-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 完整 40 题听/读的估分：与实测分/用时同卡同列，不另起标题行。 */
+.exam-runner .exam-scorecard-band {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--exam-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-runner .exam-scorecard-btn {
+  margin-top: 6px;
+  align-self: flex-start;
+  padding: 5px 12px;
+}
+
+/* 逐题精听/精读全高宿主：StudyReview 自管双栏滚动，宿主只占满剩余高度、不自动播放。 */
+.exam-runner.exam-runner--review {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 10px 12px 12px;
+}
+
+.exam-runner .exam-review-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.exam-runner .exam-review-host > .sr-root {
+  flex: 1;
+  min-height: 0;
+}
+
+.exam-runner .exam-review-loading {
+  margin: 0;
+  padding: 18px 4px;
+  color: var(--exam-ink-soft);
+}
+
+.exam-runner .exam-review-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 4px;
+  color: var(--exam-ink-soft);
+}
+
 .exam-runner .exam-results-actions {
   display: flex;
   gap: 12px;
@@ -460,7 +515,7 @@
   overflow: auto;
 }
 
-/* ---- 暗色 ---- */
+/* ---- 暗色（跟随系统；站内 data-theme 优先，与 Mac 壳明暗口径一致） ---- */
 
 @media (prefers-color-scheme: dark) {
   .exam-runner {
@@ -476,6 +531,34 @@
     --exam-warn: #fbbf24;
     --exam-veil: rgba(2, 6, 16, 0.66);
   }
+}
+
+[data-theme='dark'] .exam-runner {
+  --exam-bg: #101623;
+  --exam-surface: #1a2231;
+  --exam-ink: #e6eaf2;
+  --exam-ink-soft: #97a2b4;
+  --exam-line: #2c3648;
+  --exam-accent: #5b8cff;
+  --exam-accent-ink: #0d1420;
+  --exam-ok: #4ade80;
+  --exam-bad: #f87171;
+  --exam-warn: #fbbf24;
+  --exam-veil: rgba(2, 6, 16, 0.66);
+}
+
+[data-theme='light'] .exam-runner {
+  --exam-bg: #f6f7fb;
+  --exam-surface: #ffffff;
+  --exam-ink: #16202e;
+  --exam-ink-soft: #5a6678;
+  --exam-line: #d9dee8;
+  --exam-accent: #2563eb;
+  --exam-accent-ink: #ffffff;
+  --exam-ok: #15803d;
+  --exam-bad: #b91c1c;
+  --exam-warn: #b45309;
+  --exam-veil: rgba(15, 23, 42, 0.55);
 }
 
 /* ---- 窄屏 ---- */
@@ -505,6 +588,44 @@
   .exam-runner .exam-review-table th:nth-child(5),
   .exam-runner .exam-review-table td:nth-child(5) {
     display: none;
+  }
+
+  .exam-runner .exam-scorecard {
+    min-width: 0;
+    flex: 1 1 128px;
+  }
+
+  .exam-runner.exam-runner--review {
+    padding: 8px 8px 10px;
+  }
+}
+
+/* 矮屏（约 1000×620）紧凑：预检与成绩页收薄间距，复盘宿主占满不溢出。 */
+@media (max-height: 700px) {
+  .exam-runner {
+    gap: 7px;
+    padding: 8px 14px 14px;
+  }
+
+  .exam-runner .exam-preflight {
+    margin-top: 8px;
+    padding: 14px 18px;
+  }
+
+  .exam-runner .exam-preflight-note {
+    margin-bottom: 10px;
+  }
+
+  .exam-runner .exam-results {
+    gap: 10px;
+  }
+
+  .exam-runner .exam-scorecard {
+    padding: 8px 14px;
+  }
+
+  .exam-runner .exam-scorecard-value {
+    font-size: 19px;
   }
 }
 

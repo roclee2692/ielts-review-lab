@@ -5,15 +5,15 @@ import { useIelts } from './context/IeltsContext.jsx'
 import { useExamSession } from './exam/useExamSession.js'
 
 const NAV_ITEMS = [
-  { href: '/ielts/exam', label: '完整模考', icon: 'M9 2h6M12 8v4l3 2M12 4a8 8 0 1 0 .01 0' },
-  { href: '/ielts/cambridge', label: '模考中心', icon: 'M4 5h16v14H4zM8 9h8M8 13h5M16 13h.01' },
-  { href: '/ielts/curated', label: '九分与组卷', icon: 'M4 6h16M4 12h16M4 18h10M18 16l2 2 3-3' },
+  { href: '/ielts/exam', label: '模考', icon: 'M9 2h6M12 8v4l3 2M12 4a8 8 0 1 0 .01 0' },
+  { href: '/ielts/cambridge', label: '本地练习', icon: 'M4 5h16v14H4zM8 9h8M8 13h5M16 13h.01' },
+  { href: '/ielts/curated', label: '导入与组卷', icon: 'M4 6h16M4 12h16M4 18h10M18 16l2 2 3-3' },
   { href: '/ielts/companion', label: '伴随模式', icon: 'M12 7v5l3 2M9 2h6M12 4a9 9 0 1 0 .01 0' },
   ...(window.webkit?.messageHandlers?.bank?[{href:'/ielts/jiufen',label:'九分记录',icon: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2'}]:[]),
   { href: '/ielts/analysis', label: '学习分析', icon: 'M4 20V10h4v10zM10 20V4h4v16zM16 20V8h4v12z' },
   { href: '/ielts', label: '今日', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
   { href: '/ielts/bank', label: window.webkit?.messageHandlers?.bank ? '练习题库' : '阅读题库', icon: 'M4 4h16v16H4zM8 4v16M12 9h5M12 13h4' },
-  { href: '/ielts/mock', label: '阅读模考', icon: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3' },
+  { href: '/ielts/mock', label: '阅读分篇', icon: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3' },
   { href: '/ielts/methods', label: '做题方法', icon: 'M9 18h6M10 21h4M9 15C-5 -1 29 -1 15 15Z' },
   { href: '/ielts/reading', label: '阅读复盘', icon: 'M2 5q5-2 10 1 5-3 10-1v15q-5-2-10 0-5-2-10 0zM12 6v14' },
   { href: '/ielts/listening', label: '听力复盘', icon: 'M3 16v-4a9 9 0 1 1 18 0v4M3 13h4v7H5q-2 0-2-2zM21 13h-4v7h2q2 0 2-2z' },
@@ -44,7 +44,7 @@ function RailLink({item,current,className}){
 function Navigation({current,pins}){
   const [open,setOpen]=useState(()=>groups.find(([,routes])=>routes.includes(current.split('/').at(-1)))?.[0]||'')
   const expandedRoutes=groups.find(([name])=>name===open)?.[1]||[]
-  const shortcuts=pins.filter(path=>!expandedRoutes.includes(path.split('/').at(-1)))
+  const shortcuts=pins.filter(path=>path!=='/ielts/exam'&&path!=='/ielts'&&!expandedRoutes.includes(path.split('/').at(-1)))
   const links=items=>items.filter(Boolean).map(item=><RailLink key={item.href} item={item} current={current} className={item.href==='/ielts/exam'?'rail-exam-cta':undefined}/>)
   return <nav className="flex gap-1 overflow-x-auto p-2" aria-label="雅思模块导航">
     {links([byRoute.get('/ielts/exam'),byRoute.get('/ielts')])}
@@ -120,12 +120,13 @@ export default function IeltsShell({ children }) {
   const [pins,setPins]=useState(()=>{
     try{
       const saved=JSON.parse(localStorage.getItem('lab-pins')||'null')
-      if(Array.isArray(saved))return [...new Set(saved.filter(key=>byRoute.has(key)))]
+      if(Array.isArray(saved))return [...new Set(saved.filter(key=>byRoute.has(key)&&key!=='/ielts/exam'&&key!=='/ielts'))]
     }catch{ /* fall back to defaults */ }
     return ['/ielts/companion','/ielts/dictation']
   })
   const pinned=pins.includes(route)
   const togglePin=()=>{
+    if(route==='/ielts/exam'||route==='/ielts')return
     const next=pinned?pins.filter(key=>key!==route):[...pins,route]
     setPins(next)
     try{localStorage.setItem('lab-pins',JSON.stringify(next))}catch{ /* session only */ }
@@ -209,7 +210,7 @@ export default function IeltsShell({ children }) {
               <span className="grid size-6 place-items-center rounded-lg"><svg viewBox="0 0 32 32" width="17" height="17" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round"><path d="M4 14v4m6-9v14m6-20v26m6-19v12m6-9v6"/></svg></span>
               <span className="hidden sm:block text-sm font-bold tracking-tight">IELTS Lab</span>
             </Link>
-            {item&&route!=='/ielts'&&route!=='/ielts/settings'&&<button type="button" className="rail-pin-toggle" aria-pressed={pinned}
+            {item&&route!=='/ielts'&&route!=='/ielts/exam'&&route!=='/ielts/settings'&&<button type="button" className="rail-pin-toggle" aria-pressed={pinned}
               title={pinned?'从常用移除':'固定到侧栏常用'} onClick={togglePin}>
               {pinned?'★':'☆'} {item.label}
             </button>}

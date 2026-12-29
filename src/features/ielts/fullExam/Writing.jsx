@@ -1,13 +1,17 @@
 // 机考写作舞台（fullExam/Writing，自 web 原型移植）。只负责写作本阶段：任务切换导航、
 // 题干与安全图表、作文输入与字数、光标/滚动恢复、经 patch 的自动保存。
 // 共用倒计时与“结束本阶段”按钮由上层持有，这里绝不重复渲染；
-// strict 模式关拼写检查/自动纠错，全程无任何教学与 AI 内容。
+// strict 模式关拼写检查/自动纠错，全程无任何教学与 AI 内容（计划区只给中性空白草稿）。
 // 词数统计统一走 scoring.countWords（千分位/小数/连字符一个词，独立标点不计）。
 // 输入采用「本地草稿即时态 + patch 持久化」：快速连打不经过等待外壳重渲染，
 // 每次都携带全部任务草稿做浅合并，切换任务/外壳延迟提交都不会丢字。
+// 动笔前的写作计划（WritingPlan）以独立的 data.plans 字段经同样的 patch 语义
+// 按「外壳快照（attempt）+ 任务 id」隔离保存与恢复：不进入 answers、不计词数、
+// 不进复制文本，也不进交卷后的 AI/证据材料。
 
 import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import { countWords } from './scoring.js'
+import WritingPlan from './WritingPlan.jsx'
 import './writing.css'
 
 const MIN_ZOOM = 100
@@ -59,6 +63,32 @@ function rememberSentAnswers(sentAnswersRef, lastSentRef, answers) {
   }
 }
 
+/** 计划记录规范化：只保留字符串字段，非对象一律当作空计划。 */
+function normalizePlanRecord(record) {
+  if (!record || typeof record !== 'object') return {}
+  const normalized = {}
+  for (const [fieldId, value] of Object.entries(record)) {
+    normalized[fieldId] = String(value ?? '')
+  }
+  return normalized
+}
+
+function planRecordsEqual(a, b) {
+  const left = normalizePlanRecord(a)
+  const right = normalizePlanRecord(b)
+  const leftKeys = Object.keys(left)
+  if (leftKeys.length !== Object.keys(right).length) return false
+  return leftKeys.every(fieldId => left[fieldId] === String(right[fieldId] ?? ''))
+}
+
+function clonePlans(plans) {
+  const cloned = {}
+  for (const [taskId, record] of Object.entries(plans ?? {})) {
+    cloned[taskId] = normalizePlanRecord(record)
+  }
+  return cloned
+}
+
 /** 支持 writing.tasks 数组或 task1/task2 字段，并补齐缺省字段。 */
 export function normalizeWritingTasks(exam) {
   const raw = Array.isArray(exam?.writing?.tasks)
@@ -102,7 +132,7 @@ function ChartFigure({ title, svg, imageUrl, zoom, onZoomChange }) {
   )
 }
 
-export default function Writing({ exam, strict = false, data, patch, paused = false, syncCommit = null, stageFlushRef = null }) {
+export default function Writing({ exam, strict = false, data, patch, paused = false, syncCommit = null, syncPersist = null, stageFlushRef = null }) {
   // remaining / onComplete / volume 由上层计时器与音频模块负责，写作舞台不使用。
   const tasks = useMemo(() => normalizeWritingTasks(exam), [exam])
   const activeIndex = Math.min(Math.max(Number(data?.index ?? 0) || 0, 0), Math.max(0, tasks.length - 1))
@@ -124,6 +154,22 @@ export default function Writing({ exam, strict = false, data, patch, paused = fa
   // 前者识别迟到任意帧的自家回声，后者识别外壳重建对象后的等值回显；都不靠字符串历史。
   const sentAnswersRef = useRef(new WeakSet())
   const lastSentRef = useRef({})
+  // 写作计划与作文草稿同构：本地即时态为输入事实源，经独立的 data.plans patch
+  // 持久化到外壳快照（按 attempt 隔离、按 task.id 分键）。自由练习默认展开计划
+  // （先计划后动笔），strict 默认收起只留可选的空白草稿入口。
+  const externalPlans = useMemo(() => data?.plans ?? {}, [data?.plans])
+  const externalPlansRef = useRef(externalPlans)
+  externalPlansRef.current = externalPlans
+  const [plans, setPlans] = useState(() => clonePlans(externalPlans))
+  const plansRef = useRef(plans)
+  const dirtyPlansRef = useRef(new Set())
+  const lastObservedExternalPlansRef = useRef(clonePlans(externalPlans))
+  const sentPlansRef = useRef(new WeakSet())
+  const lastSentPlansRef = useRef({})
+  const [planMode, setPlanMode] = useState(() => (strict ? 'write' : 'plan'))
+  const composingPlansRef = useRef(false)
+  const pendingPlanFlushRef = useRef(false)
+  const planFlushHandleRef = useRef(null)
   const [zoom, setZoom] = useState(MIN_ZOOM)
   const [copyStatus, setCopyStatus] = useState('')
   const textareaRef = useRef(null)
@@ -138,6 +184,9 @@ export default function Writing({ exam, strict = false, data, patch, paused = fa
   // 同步落盘回调（外壳提供）：离开语境的冲刷直接写持久快照，末字符绝不滞留
   const syncCommitRef = useRef(syncCommit)
   syncCommitRef.current = syncCommit
+  // 逐键同步落盘通道：同样受外壳所有权/阶段守卫，但不触发外壳 React 重渲染。
+  const syncPersistRef = useRef(syncPersist)
+  syncPersistRef.current = syncPersist
   const pendingFlushRef = useRef(false)
   const flushHandleRef = useRef(null)
   const flushRef = useRef(() => {})
@@ -196,10 +245,57 @@ export default function Writing({ exam, strict = false, data, patch, paused = fa
     }
   }, [externalAnswers, tasks, activeId])
 
+  // 计划的外部恢复与作文同语义：自家回声/等值回显不回退未冲刷输入，
+  // 他处新建的恢复快照才覆盖陈旧的本地计划（逐任务、逐字段比较）。
+  useEffect(() => {
+    const ext = externalPlansRef.current
+    const prevExt = lastObservedExternalPlansRef.current
+    const ownEcho = sentPlansRef.current.has(ext)
+    let changed = false
+    const next = { ...plansRef.current }
+    for (const task of tasks) {
+      const extRecord = normalizePlanRecord(ext[task.id])
+      const localRecord = normalizePlanRecord(next[task.id])
+      if (planRecordsEqual(extRecord, localRecord)) continue
+      if (ownEcho) continue
+      if (dirtyPlansRef.current.has(task.id)) {
+        if (planRecordsEqual(extRecord, prevExt[task.id])) continue
+        if (planRecordsEqual(extRecord, lastSentPlansRef.current[task.id])) continue
+        next[task.id] = extRecord
+        changed = true
+        dirtyPlansRef.current.delete(task.id)
+        continue
+      }
+      next[task.id] = extRecord
+      changed = true
+    }
+    lastObservedExternalPlansRef.current = clonePlans(ext)
+    if (changed) {
+      plansRef.current = next
+      setPlans(next)
+    }
+  }, [externalPlans, tasks])
+
   const textOf = useCallback(taskId => {
     const local = draftsRef.current[taskId]
     return local !== undefined ? local : String(externalAnswersRef.current[taskId] ?? '')
   }, [])
+
+  // 每次输入立即同步落盘最新全文：不等 rAF/React 回显，避免「外壳已回显但
+  // 持久化尚未发生」时同步出口误判已落盘。生产环境下走 syncPersist（不触发布局重渲染），
+  // 测试/旧调用方只提供 syncCommit 时回退到它。
+  const persistDraftsSync = useCallback(sourceDrafts => {
+    const merged = {}
+    for (const task of tasks) {
+      const local = sourceDrafts[task.id]
+      merged[task.id] = local !== undefined ? String(local) : textOf(task.id)
+    }
+    const sentAnswers = { ...externalAnswersRef.current, ...merged }
+    // 逐键落盘不刷新回声状态（lastSentRef 只记录真正发往外壳渲染帧的值）；
+    // 生产通道 syncPersist 不回显该对象，测试回退 syncCommit 也不改变外部 data。
+    const persist = syncPersistRef.current ?? syncCommitRef.current
+    persist?.({ answers: sentAnswers })
+  }, [tasks, textOf])
 
   // 同步冲刷：取消挂起的 rAF，把当前草稿一次性交给 React 派生状态与外壳 patch。
   // sync=true（切任务/卸载/隐藏/关页/交卷前）：React 批处理可能不再发生
@@ -227,7 +323,83 @@ export default function Writing({ exam, strict = false, data, patch, paused = fa
     patchRef.current?.({ answers: sentAnswers })
     if (sync) syncCommitRef.current?.({ answers: sentAnswers })
   }, [tasks, textOf])
-  flushRef.current = flushDrafts
+
+  const planOf = useCallback(taskId => {
+    const local = plansRef.current[taskId]
+    return normalizePlanRecord(local !== undefined ? local : externalPlansRef.current[taskId])
+  }, [])
+
+  // 计划逐键同步落盘与作文同语义，组词期间由调用方暂缓，compositionend 再补刷。
+  const persistPlansSync = useCallback(sourcePlans => {
+    const merged = {}
+    for (const task of tasks) {
+      const local = sourcePlans[task.id] !== undefined
+        ? sourcePlans[task.id]
+        : plansRef.current[task.id] !== undefined
+          ? plansRef.current[task.id]
+          : externalPlansRef.current[task.id]
+      merged[task.id] = normalizePlanRecord(local)
+    }
+    const sentPlans = { ...clonePlans(externalPlansRef.current), ...merged }
+    const persist = syncPersistRef.current ?? syncCommitRef.current
+    persist?.({ plans: sentPlans })
+  }, [tasks])
+
+  // 计划同步冲刷：与作文同一套 rAF 节流，但走独立的 { plans } patch，
+  // 绝不混入 answers（词数/复制/AI 只读 answers）。无待冲刷且无未确认变更时零开销。
+  const flushPlans = useCallback((options = null) => {
+    const sync = options === true || Boolean(options?.sync)
+    if (planFlushHandleRef.current != null) {
+      cancelAnimationFrame(planFlushHandleRef.current)
+      planFlushHandleRef.current = null
+    }
+    const hasUnacked = tasks.some(
+      task => !planRecordsEqual(planOf(task.id), externalPlansRef.current[task.id]),
+    )
+    if (!pendingPlanFlushRef.current && !hasUnacked) return
+    pendingPlanFlushRef.current = false
+    const merged = {}
+    for (const task of tasks) merged[task.id] = planOf(task.id)
+    const sentPlans = { ...clonePlans(externalPlansRef.current), ...merged }
+    sentPlansRef.current.add(sentPlans)
+    for (const task of tasks) lastSentPlansRef.current[task.id] = { ...sentPlans[task.id] }
+    setPlans({ ...plansRef.current })
+    patchRef.current?.({ plans: sentPlans })
+    if (sync) syncCommitRef.current?.({ plans: sentPlans })
+  }, [tasks, planOf])
+
+  // 离开舞台的统一冲刷同时照顾作文与计划：切任务/卸载/隐藏/关页/交卷桥/失焦共用。
+  const flushStage = useCallback((options = null) => {
+    flushDrafts(options)
+    flushPlans(options)
+  }, [flushDrafts, flushPlans])
+  flushRef.current = flushStage
+
+  const schedulePlanFlush = useCallback(() => {
+    // IME 组词期间只更新本地即时态，组词结束再统一落盘，避免逐帧 patch 打断候选窗。
+    if (composingPlansRef.current || pendingPlanFlushRef.current) return
+    pendingPlanFlushRef.current = true
+    planFlushHandleRef.current = requestAnimationFrame(() => {
+      planFlushHandleRef.current = null
+      flushPlans()
+    })
+  }, [flushPlans])
+
+  const handlePlanChange = useCallback((fieldId, value) => {
+    if (!activeId) return
+    dirtyPlansRef.current.add(activeId)
+    const next = { ...plansRef.current, [activeId]: { ...planOf(activeId), [fieldId]: String(value ?? '') } }
+    plansRef.current = next
+    setPlans(next)
+    // IME 组词期间只更新本地即时态，组词结束（compositionend）立即同步落盘。
+    if (!composingPlansRef.current) persistPlansSync(next)
+    schedulePlanFlush()
+  }, [activeId, planOf, persistPlansSync, schedulePlanFlush])
+
+  // 暂停即同步落盘作文与计划：暂停遮罩之下绝不丢字。
+  useEffect(() => {
+    if (paused) flushRef.current({ sync: true })
+  }, [paused])
 
   // 离开舞台的全部时机（切任务/卸载/隐藏/关页）同步落盘；pagehide 覆盖刷新。
   useEffect(() => {
@@ -291,13 +463,15 @@ export default function Writing({ exam, strict = false, data, patch, paused = fa
     // React 状态与 patch 合并到 rAF 帧，delay 0 连打不再每键触发一次渲染。
     const nextDrafts = { ...draftsRef.current, [activeId]: value }
     draftsRef.current = nextDrafts
+    persistDraftsSync(nextDrafts)
     scheduleFlush()
   }
 
   const switchTask = idx => {
     if (idx === activeIndex || !tasks[idx]) return
-    // 离开当前任务：同步冲刷待写草稿（sync 直接落盘），再连同 index 一次落盘。
+    // 离开当前任务：同步冲刷待写草稿与计划（sync 直接落盘），再连同 index 一次落盘。
     flushDrafts({ sync: true })
+    flushPlans({ sync: true })
     captureView()
     const merged = {}
     for (const task of tasks) merged[task.id] = textOf(task.id)
@@ -354,7 +528,10 @@ export default function Writing({ exam, strict = false, data, patch, paused = fa
 
       <div className="exam-writing-split">
         <article className="exam-writing-left">
-          <span className="exam-writing-kicker">WRITING TASK {activeTask.taskNumber}</span>
+          {!String(activeTask.title ?? '').trim()
+          || !(new RegExp(`(writing\\s*)?task\\s*${activeTask.taskNumber}\\b`, 'i')).test(String(activeTask.title ?? '')) ? (
+            <span className="exam-writing-kicker">WRITING TASK {activeTask.taskNumber}</span>
+          ) : null}
           <h1 className="exam-writing-title">{activeTask.title}</h1>
           <p className="exam-writing-hint">
             建议不少于 {activeTask.minWords} 词 · 两个任务共用总时长
@@ -371,8 +548,28 @@ export default function Writing({ exam, strict = false, data, patch, paused = fa
           )}
         </article>
 
-        <div className="exam-writing-right">
+        <div className="exam-writing-right" data-plan-open={planMode === 'plan' ? 'true' : undefined}>
           <div className="exam-writing-meta">
+            <div className="exam-writing-plan-switch" role="group" aria-label="计划与写作切换">
+              <button
+                type="button"
+                className="exam-writing-plan-switchbtn"
+                aria-pressed={planMode === 'plan'}
+                data-active={planMode === 'plan' ? 'true' : 'false'}
+                onClick={() => setPlanMode('plan')}
+              >
+                计划
+              </button>
+              <button
+                type="button"
+                className="exam-writing-plan-switchbtn"
+                aria-pressed={planMode === 'write'}
+                data-active={planMode === 'write' ? 'true' : 'false'}
+                onClick={() => setPlanMode('write')}
+              >
+                写作
+              </button>
+            </div>
             <span
               className="exam-writing-count"
               data-testid="writing-word-count"
@@ -389,6 +586,22 @@ export default function Writing({ exam, strict = false, data, patch, paused = fa
             {copyStatus === 'copied' && <span className="exam-writing-badge" data-tone="ok" role="status">已复制</span>}
             {copyStatus === 'failed' && <span className="exam-writing-badge" data-tone="warn" role="alert">复制失败</span>}
           </div>
+          <WritingPlan
+            taskNumber={activeTask.taskNumber}
+            strict={strict}
+            paused={paused}
+            value={normalizePlanRecord(plans[activeId] ?? externalPlans[activeId])}
+            open={planMode === 'plan'}
+            onChange={handlePlanChange}
+            onBlur={() => flushPlans({ sync: true })}
+            onClose={() => setPlanMode('write')}
+            onCompositionStart={() => { composingPlansRef.current = true }}
+            onCompositionEnd={() => {
+              composingPlansRef.current = false
+              persistPlansSync(plansRef.current)
+              schedulePlanFlush()
+            }}
+          />
           <textarea
             key={activeId}
             ref={textareaRef}

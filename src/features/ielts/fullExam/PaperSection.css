@@ -1,0 +1,418 @@
+/* PaperSection 单科练习外壳（ps- 前缀限定）：桌面紧凑、墨色/暖白/海绿、深色为带蓝的墨 navy。
+   明暗跟随站内 [data-theme]，未设置时跟随系统。无渐变、无发光、大标题克制。 */
+
+.ps-root {
+  --ps-bg: #fbfaf6;
+  --ps-surface: #ffffff;
+  --ps-ink: #1c2733;
+  --ps-ink-soft: #5c6a78;
+  --ps-line: #d8ddd8;
+  --ps-accent: #17705f;
+  --ps-accent-ink: #ffffff;
+  --ps-accent-soft: #e3f0ea;
+  --ps-danger: #b42318;
+  --ps-ok: #17705f;
+  --ps-veil: rgba(251, 250, 246, 0.78);
+
+  min-height: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--ps-bg);
+  color: var(--ps-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ps-root {
+    --ps-bg: #0d1524;
+    --ps-surface: #142034;
+    --ps-ink: #e6edf5;
+    --ps-ink-soft: #9db0c3;
+    --ps-line: #2a3a52;
+    --ps-accent: #2fae97;
+    --ps-accent-ink: #06231d;
+    --ps-accent-soft: #123528;
+    --ps-danger: #f08a7d;
+    --ps-ok: #4cc2a8;
+    --ps-veil: rgba(13, 21, 36, 0.8);
+  }
+}
+
+[data-theme='dark'] .ps-root {
+  --ps-bg: #0d1524;
+  --ps-surface: #142034;
+  --ps-ink: #e6edf5;
+  --ps-ink-soft: #9db0c3;
+  --ps-line: #2a3a52;
+  --ps-accent: #2fae97;
+  --ps-accent-ink: #06231d;
+  --ps-accent-soft: #123528;
+  --ps-danger: #f08a7d;
+  --ps-ok: #4cc2a8;
+  --ps-veil: rgba(13, 21, 36, 0.8);
+}
+
+[data-theme='light'] .ps-root {
+  --ps-bg: #fbfaf6;
+  --ps-surface: #ffffff;
+  --ps-ink: #1c2733;
+  --ps-ink-soft: #5c6a78;
+  --ps-line: #d8ddd8;
+  --ps-accent: #17705f;
+  --ps-accent-ink: #ffffff;
+  --ps-accent-soft: #e3f0ea;
+  --ps-danger: #b42318;
+  --ps-ok: #17705f;
+  --ps-veil: rgba(251, 250, 246, 0.78);
+}
+
+.ps-root *,
+.ps-root *::before,
+.ps-root *::after {
+  box-sizing: inherit;
+}
+
+/* 紧凑头：返回 / 标题 / 计时 / 暂停·继续 / 未答 / 提交，一排控件不重复。 */
+.ps-header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 5px 14px;
+  background: var(--ps-surface);
+  border-bottom: 1px solid var(--ps-line);
+}
+
+/* 交卷后唯一标题+统计行内的互斥成绩（正确/错/未答/用时），不另起摘要栏。 */
+.ps-header-stats {
+  flex: 0 0 auto;
+  color: var(--ps-ink-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 完整 40 题听/读估分：内嵌在唯一成绩统计行末，不另起摘要栏。 */
+.ps-estimated-band {
+  color: var(--ps-accent);
+  font-weight: 600;
+}
+
+.ps-scorecard-band {
+  color: var(--ps-ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.ps-timer {
+  min-width: 58px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.ps-timer[data-low='true'] {
+  color: var(--ps-danger);
+}
+
+.ps-remaining {
+  color: var(--ps-ink-soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* 已答进度：紧贴未答计数同一排，不另起导航行。 */
+.ps-progress {
+  color: var(--ps-accent);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ps-btn {
+  min-height: 32px;
+  padding: 5px 13px;
+  border: 1px solid var(--ps-line);
+  border-radius: 8px;
+  background: var(--ps-surface);
+  color: var(--ps-ink);
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ps-btn:hover:not(:disabled) {
+  border-color: var(--ps-accent);
+  color: var(--ps-accent);
+}
+
+.ps-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ps-btn:focus-visible {
+  outline: 2px solid var(--ps-accent);
+  outline-offset: 2px;
+}
+
+.ps-btn-primary {
+  background: var(--ps-accent);
+  border-color: var(--ps-accent);
+  color: var(--ps-accent-ink);
+  font-weight: 600;
+}
+
+.ps-btn-primary:hover:not(:disabled) {
+  color: var(--ps-accent-ink);
+  filter: brightness(1.07);
+}
+
+.ps-saveerror {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  background: var(--ps-accent-soft);
+  border-bottom: 1px solid var(--ps-line);
+  color: var(--ps-danger);
+  font-size: 13px;
+}
+
+.ps-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 暂停遮罩只挡舞台（头部继续按钮仍可用），无重复按钮。 */
+.ps-paused-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: var(--ps-veil);
+  color: var(--ps-ink-soft);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.ps-fallback {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--ps-ink-soft);
+}
+
+/* 听力开始前直接复用真实 Listening 舞台（其预览暂存条样式归 Listening.css 的 cxl-preview-*）。 */
+
+/* 结果页：分数卡 + 逐题复盘。 */
+.ps-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 22px 22px 36px;
+}
+
+.ps-results-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ps-line);
+}
+
+.ps-results-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.ps-results-title {
+  color: var(--ps-ink-soft);
+}
+
+.ps-results-expired {
+  color: var(--ps-danger);
+  font-size: 13px;
+}
+
+.ps-scorecards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0 4px;
+}
+
+.ps-scorecard {
+  min-width: 150px;
+  padding: 12px 16px;
+  border: 1px solid var(--ps-line);
+  border-radius: 10px;
+  background: var(--ps-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-scorecard strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-review-list {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ps-review-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--ps-line);
+}
+
+.ps-review-num {
+  min-width: 26px;
+  font-weight: 700;
+}
+
+.ps-review-prompt {
+  flex: 1 1 220px;
+}
+
+.ps-review-item [data-result='correct'] {
+  color: var(--ps-ok);
+  font-weight: 700;
+}
+
+.ps-review-item [data-result='wrong'] {
+  color: var(--ps-danger);
+  font-weight: 700;
+}
+
+.ps-review-explanation {
+  flex: 1 1 100%;
+  color: var(--ps-ink-soft);
+  font-size: 13px;
+}
+
+.ps-writing-review {
+  margin-top: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ps-line);
+}
+
+.ps-writing-review h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.ps-writing-prompt {
+  color: var(--ps-ink-soft);
+  white-space: pre-wrap;
+}
+
+.ps-writing-text {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ps-line);
+  border-radius: 10px;
+  background: var(--ps-surface);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+}
+
+.ps-results-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+/* 交卷后真实复盘（StudyReview 全高宿主）：外壳只留一排摘要/重练，复盘内部自管滚动。 */
+.ps-review-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 旧摘要栏已移除：成绩与重练收进上方唯一的头部行（.ps-header-stats），此处不再占一行。 */
+
+.ps-review-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ps-review-host > .sr-root {
+  flex: 1;
+  min-height: 0;
+}
+
+.ps-review-loading {
+  margin: 0;
+  padding: 18px 14px;
+  color: var(--ps-ink-soft);
+}
+
+@media (max-width: 640px) {
+  .ps-header {
+    padding: 8px 10px;
+  }
+
+  .ps-title {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .ps-results {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .ps-header-stats {
+    white-space: normal;
+  }
+}
+
+/* 矮屏（约 1000×620）紧凑：头部收薄，把高度留给复盘双栏。 */
+@media (max-height: 700px) {
+  .ps-header {
+    min-height: 38px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}

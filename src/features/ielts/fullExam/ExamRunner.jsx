@@ -7,9 +7,12 @@ import ListeningDeviceCheck from './ListeningDeviceCheck.jsx'
 import FullExamBar from './FullExamBar.jsx'
 import { LISTENING_AUDIO_MANIFEST as AUDIO_MANIFEST } from './audioManifest.js'
 import { C14_T1_SAMPLE_EXAM as DEFAULT_EXAM } from '../cambridge/c14t1Sample.js'
+import { isBundledPaper } from './paperLibrary.js'
 import {
   STAGES,
   STAGE_LABELS,
+  resolveExamStages,
+  stagesForState,
   startExam,
   currentStage,
   remainingMs,
@@ -27,7 +30,22 @@ import {
   EXAM_SNAPSHOT_KEY,
 } from './conductor.js'
 import { createExamLock } from './sessionLock.js'
+import { rawToBand } from '../core/bands.js'
 import './runner.css'
+
+const ESTIMATED_BAND_TOOLTIP = '仅供练习参考，实际换算随试卷而异'
+
+// 仅完整 40 题的听力/阅读在成绩卡内追加估分：写作卡与不足 40 题的卷绝不估分；
+// 换算走 core/bands 既有锚点，只认实际判分的 total/correct。
+function estimatedBandLabel(section, correct, total) {
+  if (total !== 40 || !Number.isInteger(correct) || correct < 0 || correct > 40) return null
+  if (section !== 'listening' && section !== 'reading') return null
+  try {
+    return `估分 ${rawToBand(section === 'listening' ? 'listening' : 'reading-academic', correct).toFixed(1)}`
+  } catch {
+    return null
+  }
+}
 
 // E3 正在编写 EvidencePanel.jsx（仅结果页使用）；文件就绪前优雅降级为不渲染，不阻塞成绩展示。
 // 懒加载只能兜住 import 失败，兜不住渲染期抛错（如兄弟模块仍在开发中）——
@@ -53,6 +71,30 @@ const EvidencePanel = lazy(() =>
     .then(m => ({ default: m.default }))
     .catch(() => ({ default: () => null })),
 )
+
+// 交卷后逐题复盘（真实 StudyReview）：同样懒加载，考试进行中（尤其严格模式）
+// 绝不触发其模块加载，生词/译文/答案不可能提前泄漏到考中界面。仅成绩页
+// 「逐题精听 / 逐题精读」按钮挂载它，失败时由边界回落为留在成绩页的提示。
+const StudyReview = lazy(() => import('./StudyReview.jsx'))
+
+class StudyReviewBoundary extends React.Component {
+  constructor(props) {
+    super(props)
+    this.state = { failed: false }
+  }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch() {
+    // 复盘加载失败不影响成绩页：回落提示并允许返回原成绩视图
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
+
+// 逐题精听/精读按钮不按卷别设门：StudyReview 按真实 results/data 驱动渲染，
+// 来源芯片口径归 StudyReview 自身（官方已核验仅 mlp24，其余为第三方社区转写）。
 
 // 机考模考外壳（共享壳 A，全流程版）：
 // - 考前预检（试音 + 严格/练习模式）→ 听力 → 阅读 → 写作 → 统一结果页
@@ -88,6 +130,31 @@ function effectiveAudioManifest(exam) {
     totalSec,
     reviewSec: Number.isFinite(reviewSec) && reviewSec > 0 ? reviewSec : AUDIO_MANIFEST.reviewSeconds,
     usingFallback: !hasRealDuration,
+  }
+}
+
+// 写作逐键同步落盘会先于 React 状态更新把最新 answers/plans 写入快照与 stateRef；
+// 后续由滞后 React 状态触发的保存 effect 必须叠加这份最新写作数据，绝不能把快照写回旧值。
+// 仅在当前仍在同一 attempt 的写作进行阶段时生效，交卷/换卷/接管后不参与。
+function applyWritingSyncOverlay(state, overlay) {
+  if (!state || !overlay) return state
+  if (state.phase !== 'running' || currentStage(state) !== 'writing') return state
+  if (!overlay.attemptId || overlay.attemptId !== state.attemptId) return state
+  const writing = state.data?.writing
+  if (!writing) return state
+  const answers = overlay.answers !== undefined ? overlay.answers : writing.answers
+  const plans = overlay.plans !== undefined ? overlay.plans : writing.plans
+  if (answers === writing.answers && plans === writing.plans) return state
+  return {
+    ...state,
+    data: {
+      ...state.data,
+      writing: {
+        ...writing,
+        ...(answers !== undefined ? { answers } : {}),
+        ...(plans !== undefined ? { plans } : {}),
+      },
+    },
   }
 }
 
@@ -135,6 +202,8 @@ function clampVolume(v) {
 // 来源披露按试卷实际字段推导：样板卷明示原创合成；本地导入卷引用其 source 标注；
 // 来源未知的卷只用中性描述，绝不替考生编造出处或权威性。
 function buildAiPrompt(state, results, exam) {
+  // 无写作证据（可信听读两阶段）时提示词里不出现写作项，绝不提示本卷有写作。
+  const hasWriting = Array.isArray(results?.writing) && results.writing.length > 0
   const isSample = exam?.isSyntheticSample === true
   const sourceDesc = isSample
     ? '原创合成样卷（非官方真题）'
@@ -151,8 +220,8 @@ function buildAiPrompt(state, results, exam) {
   lines.push('')
   lines.push(`卷别：${exam.title}（${sourceDesc}）`)
   lines.push(`模式：${state.strict ? '严格模考' : '练习模式'}`)
-  lines.push(`成绩：听力 ${results.listening.correct}/${results.listening.total}，阅读 ${results.reading.correct}/${results.reading.total}；写作词数 ${results.writing.map(w => `Task ${w.taskNumber} ${w.words}/${w.minWords} 词`).join('，')}。`)
-  const used = STAGES.map(s => `${STAGE_LABELS[s]} ${fmtMinutes((results.stageSeconds?.[s] ?? 0) * 1000)}`).join('，')
+  lines.push(`成绩：听力 ${results.listening.correct}/${results.listening.total}，阅读 ${results.reading.correct}/${results.reading.total}${hasWriting ? `；写作词数 ${results.writing.map(w => `Task ${w.taskNumber} ${w.words}/${w.minWords} 词`).join('，')}` : ''}。`)
+  const used = (hasWriting ? STAGES : ['listening', 'reading']).map(s => `${STAGE_LABELS[s]} ${fmtMinutes((results.stageSeconds?.[s] ?? 0) * 1000)}`).join('，')
   lines.push(`用时：${used}。`)
   lines.push('')
 
@@ -164,22 +233,28 @@ function buildAiPrompt(state, results, exam) {
     }
     lines.push('')
   }
-  section('听力作答（40 题）', results.listening.items)
-  section('阅读作答（40 题）', results.reading.items)
+  section(`听力作答（${results.listening.total} 题）`, results.listening.items)
+  section(`阅读作答（${results.reading.total} 题）`, results.reading.items)
 
-  lines.push('【写作原文】')
-  for (const task of results.writing) {
-    lines.push(`Task ${task.taskNumber} 题目：${task.prompt}`)
-    lines.push(`Task ${task.taskNumber}（${task.words}/${task.minWords} 词，${task.met ? '达标' : '未达标'}）：`)
-    lines.push(task.text === '' ? '（未作答）' : task.text)
-    lines.push('')
+  if (hasWriting) {
+    lines.push('【写作原文】')
+    for (const task of results.writing) {
+      lines.push(`Task ${task.taskNumber} 题目：${task.prompt}`)
+      lines.push(`Task ${task.taskNumber}（${task.words}/${task.minWords} 词，${task.met ? '达标' : '未达标'}）：`)
+      lines.push(task.text === '' ? '（未作答）' : task.text)
+      lines.push('')
+    }
   }
 
   lines.push('请完成：')
   lines.push('1. 逐题复盘错题：题干关键点、定位思路与同义替换，只引用上面给出的题干与样卷解析，不得编造原文。')
   lines.push('2. 归纳 2–3 个可迁移的技能薄弱点（只归因到方法与技能，不归因到心态、性格或能力水平），每个配一个下次考试时几秒内可执行的检查动作。')
-  lines.push('3. 写作只做任务回应/结构/语言三方面的定性反馈，不估计官方分数。')
-  lines.push('4. 我会另行对部分题目补充现场标记：「未知」= 当时未能确定，「改动」= 考场内改过答案，「跳过」= 没时间做直接交卷；我未说明的错题一律按「未知」处理，并明确标注这是推测，且「未知」不代表「不会」。')
+  if (hasWriting) {
+    lines.push('3. 写作只做任务回应/结构/语言三方面的定性反馈，不估计官方分数。')
+    lines.push('4. 我会另行对部分题目补充现场标记：「未知」= 当时未能确定，「改动」= 考场内改过答案，「跳过」= 没时间做直接交卷；我未说明的错题一律按「未知」处理，并明确标注这是推测，且「未知」不代表「不会」。')
+  } else {
+    lines.push('3. 我会另行对部分题目补充现场标记：「未知」= 当时未能确定，「改动」= 考场内改过答案，「跳过」= 没时间做直接交卷；我未说明的错题一律按「未知」处理，并明确标注这是推测，且「未知」不代表「不会」。')
+  }
   return lines.join('\n')
 }
 
@@ -210,6 +285,13 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
   const archivedRef = useRef(null)
   const lockRef = useRef(null)
   const stateRef = useRef(null)
+  const writingOverlayRef = useRef(null)
+  const saveErrorRef = useRef(saveError)
+  const applySaveError = useCallback(nextError => {
+    if (saveErrorRef.current === nextError) return
+    saveErrorRef.current = nextError
+    setSaveError(nextError)
+  }, [])
   const startPendingRef = useRef(false)
   const reconcileRef = useRef(null)
   // 写作舞台注册的同步冲刷桥：超时结算/手动交卷/pagehide 交锁前先把待冲刷草稿落盘（#末字符丢失）
@@ -222,15 +304,35 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
   staleNoticeRef.current = staleNotice
   const foreignNoticeRef = useRef(foreignNotice)
   foreignNoticeRef.current = foreignNotice
-  stateRef.current = state
+  stateRef.current = applyWritingSyncOverlay(state, writingOverlayRef.current)
   const audioTiming = useMemo(() => effectiveAudioManifest(exam), [exam])
+  // 可信听读连考：只认注册表精确对象（isBundledPaper）且 kind=paired 的完整 40/40 卷。
+  // 结构相近的导入残卷（缺写作）isBundledPaper 为假，永远走标准三阶段，绝不进入本路径。
+  const trustedPaired = (() => {
+    try {
+      return Boolean(isBundledPaper(exam) && exam?.kind === 'paired')
+    } catch {
+      return false
+    }
+  })()
+  const derivedStages = useMemo(
+    () => resolveExamStages(exam, { trustedPaired }),
+    [exam, trustedPaired],
+  )
+  const isPairedRun = derivedStages.length < STAGES.length
+  // 恢复快照时阶段表以 derived 为准做门禁：非可信卷若快照自带两阶段表（伪造/移植），
+  // 拉回标准三阶段；可信卷的自带阶段表（或旧三阶段遗留进度）原样保留，进度不丢。
+  const sanitizeRestored = useCallback(saved => {
+    if (!saved || trustedPaired) return saved
+    return stagesForState(saved).length === STAGES.length ? saved : { ...saved, stages: [...STAGES] }
+  }, [trustedPaired])
 
   // 挂载时恢复快照（仅同卷）。恢复后第一步：按当前墙钟结算持久化的超时
   //（含听力检查期溢出），过期直接流转/交卷，然后才允许任何阶段组件挂载。
   useEffect(() => {
     const saved = loadSnapshot()
     if (saved && saved.examId === exam.id) {
-      const settled = tickExam(saved, exam, Date.now())
+      const settled = tickExam(sanitizeRestored(saved), exam, Date.now())
       setState(settled)
       setStrict(Boolean(settled.strict))
       setScreen('session')
@@ -244,6 +346,8 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
   // 持有锁（首次获取或接管）后的第一件事：重读当前存储的快照，再允许任何写入。
   // 防止陈旧窗口在快照已被完成/清除/换成别的尝试时盲目覆盖。
   const reconcileOnLock = useCallback(() => {
+    // 重新取锁必须以存储快照为准：先丢弃本挂载此前逐键同步的写作覆盖层。
+    writingOverlayRef.current = null
     const saved = loadSnapshot()
     if (startPendingRef.current) {
       startPendingRef.current = false
@@ -251,7 +355,7 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
       //（另一窗口可能刚崩溃或还没来得及归档），绝不能抹掉——收养那份进度，
       // 本窗口的「开新考」让位于数据保全。
       if (saved && saved.examId === exam.id && (saved.phase === 'running' || saved.phase === 'finished')) {
-        const settled = tickExam(saved, exam, Date.now())
+        const settled = tickExam(sanitizeRestored(saved), exam, Date.now())
         stateRef.current = settled
         setState(settled)
         setStrict(Boolean(settled.strict))
@@ -285,7 +389,7 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
       // 在此重新播种考试时钟——点击「开始考试」时若长时间等锁，等待时长
       // 绝不能算进用时（未持锁期间阶段组件根本没挂载）。
       const pending = stateRef.current
-      const fresh = startExam({ exam, strict: pending?.strict ?? strict })
+      const fresh = startExam({ exam, strict: pending?.strict ?? strict, stages: derivedStages })
       stateRef.current = fresh
       setState(fresh)
       setStaleNotice(null)
@@ -322,7 +426,7 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
       // 同一 attempt 但存储与本窗口内存不一致：未持锁期间本窗口不可能产生
       // 未持久化的新编辑，所以存储的那份一定更新（另一窗口接管补写过）。
       // 以持久快照为准收养，绝不拿陈旧内存覆盖掉别人的编辑。
-      const settled = tickExam(saved, exam, Date.now())
+      const settled = tickExam(sanitizeRestored(saved), exam, Date.now())
       stateRef.current = settled
       setState(settled)
       setStrict(Boolean(settled.strict))
@@ -331,13 +435,13 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
       return
     }
     // 接管另一窗口/另一次尝试的进度：以存储为准恢复，绝不覆盖
-    const settled = tickExam(saved, exam, Date.now())
+    const settled = tickExam(sanitizeRestored(saved), exam, Date.now())
     stateRef.current = settled
     setState(settled)
     setStrict(Boolean(settled.strict))
     setStaleNotice(null)
     setForeignNotice(null)
-  }, [exam, strict])
+  }, [exam, strict, sanitizeRestored, derivedStages])
   reconcileRef.current = reconcileOnLock
 
   // 会话期获取跨标签页锁（所有试卷共用同一把锁）；被占用则阻塞写入并给出接管入口。
@@ -421,9 +525,10 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
     // React state 可能滞后一个批次（pagehide/接管切换瞬间排队的旧 setState），
     // 再以锁对象的实时持有状态兜底，绝不让旧批次带旧锁身份写入。
     if (!hasWriteAuthority()) return
-    const res = saveSnapshot(state)
-    setSaveError(res.error ?? null)
-  }, [state, isOwner, staleNotice, foreignNotice, hasWriteAuthority])
+    // stateRef 含逐键同步落盘的最新媒体草稿，避免滞后 React 状态覆盖快照。
+    const res = saveSnapshot(stateRef.current ?? state)
+    applySaveError(res.error ?? null)
+  }, [state, isOwner, staleNotice, foreignNotice, hasWriteAuthority, applySaveError])
 
   // 交卷即归档：按唯一 attemptId 存入本地历史。失败必须可见可重试，
   // 且归档未成功前绝不清快照（清掉就再也没有这份成绩）。
@@ -503,11 +608,13 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
   // 同步落盘（pagehide/超时/手动交卷瞬间 React 可能不再处理 setState 批次）：
   // 把写作最新草稿直接合并进当前状态、写持久快照并同步 stateRef，让后续的
   // 流转/结算从最新事实出发。非持锁者绝不写（盲写会覆盖接管窗口的进度）。
-  const commitWritingSync = useCallback(partial => {
+  // render=false 用于逐键持久化：不触发外壳 React 重渲染，后续状态 effect 通过覆盖层
+  // 与 stateRef 沿用这份最新草稿，既即时保存又不把连打推入更新深度上限。
+  const writeWritingSync = useCallback((partial, { render = true } = {}) => {
     const base = stateRef.current
-    if (!base || base.phase !== 'running' || currentStage(base) !== 'writing') return
-    if (staleNoticeRef.current || foreignNoticeRef.current) return
-    if (!hasWriteAuthority()) return
+    if (!base || base.phase !== 'running' || currentStage(base) !== 'writing') return false
+    if (staleNoticeRef.current || foreignNoticeRef.current) return false
+    if (!hasWriteAuthority()) return false
     // 保留写作舞台送出 answers 对象的引用身份（其值已含全部任务草稿时）：
     // 舞台据此以 WeakSet 确定性识别自家回声，迟到任意帧的回显都不会被误判为
     // 外部恢复而回退更新的输入；缺键时才浅合并兜底。
@@ -529,9 +636,21 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
     }
     const res = saveSnapshot(next)
     stateRef.current = next
-    setState(next)
-    setSaveError(res.error ?? null)
-  }, [hasWriteAuthority])
+    writingOverlayRef.current = {
+      attemptId: next.attemptId,
+      answers: next.data.writing?.answers,
+      plans: next.data.writing?.plans,
+    }
+    if (render) setState(next)
+    applySaveError(res.error ?? null)
+    return res.ok
+  }, [applySaveError, hasWriteAuthority])
+  const commitWritingSync = useCallback(partial => {
+    writeWritingSync(partial, { render: true })
+  }, [writeWritingSync])
+  const persistWritingSync = useCallback(partial => {
+    writeWritingSync(partial, { render: false })
+  }, [writeWritingSync])
 
   const patches = useMemo(() => Object.fromEntries(STAGES.map(s => [s, makePatch(s)])), [makePatch])
 
@@ -570,14 +689,14 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
     setForeignNotice(null)
     // 此刻只是待启动的占位状态：时钟在真正持锁的 reconcile 里重新播种，
     // 等锁期间的时长绝不计入考试用时，占位状态也不会在持锁前落盘。
-    setState(startExam({ exam, strict }))
+    setState(startExam({ exam, strict, stages: derivedStages }))
     setConfirmFinish(false)
     setConfirmQuit(false)
     setCopied(false)
     setPromptFallback(null) // 跨次运行不残留上一次的 AI 降级文本
     setArchiveError(null)
     setScreen('session')
-  }, [exam, strict])
+  }, [exam, strict, derivedStages])
 
   // 异卷保护时的离开：只收起本窗口，绝不清除存储里那份原卷的快照。
   const leavePreservingSnapshot = useCallback(() => {
@@ -593,9 +712,9 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
     setCopied(false)
     setPromptFallback(null)
     setArchiveError(null)
-    setSaveError(null)
+    applySaveError(null)
     setScreen('preflight')
-  }, [])
+  }, [applySaveError])
 
   const quitToPreflight = useCallback(() => {
     // 只有当前确实持有锁、且快照确属本卷（或已不存在）时才清：显式放弃本卷要清自己的，
@@ -615,9 +734,9 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
     setCopied(false)
     setPromptFallback(null)
     setArchiveError(null)
-    setSaveError(null)
+    applySaveError(null)
     setScreen('preflight')
-  }, [hasWriteAuthority, exam.id])
+  }, [hasWriteAuthority, exam.id, applySaveError])
 
   // 结果页退出：归档未成功的成绩绝不随快照一起清掉——先重试归档，成功才允许清除。
   const exitResults = useCallback(() => {
@@ -667,9 +786,9 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
 
   const retrySave = useCallback(() => {
     if (!state || staleNoticeRef.current || foreignNoticeRef.current || !hasWriteAuthority()) return
-    const res = saveSnapshot(state)
-    setSaveError(res.error ?? null)
-  }, [state, hasWriteAuthority])
+    const res = saveSnapshot(stateRef.current ?? state)
+    applySaveError(res.error ?? null)
+  }, [state, hasWriteAuthority, applySaveError])
 
   const backToPaperList = useCallback(() => {
     if (typeof onBack === 'function') onBack()
@@ -702,7 +821,7 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
             </fieldset>
             <ListeningDeviceCheck volume={volume} onVolume={changeVolume} onReady={() => setDeviceReady(true)} />
             <ul className="exam-preflight-rules">
-              <li>流程：听力（{exam.isSyntheticSample ? '样板' : ''}音频共 {fmtSpokenSeconds(audioTiming.totalSec)}{audioTiming.usingFallback ? '，暂以样板音频估' : ''}，播完后 {fmtSpokenSeconds(audioTiming.reviewSec)} 检查期，随后自动进入）→ 阅读 60 分钟 → 写作 60 分钟。</li>
+              <li>流程：听力（{exam.isSyntheticSample ? '样板' : ''}音频共 {fmtSpokenSeconds(audioTiming.totalSec)}{audioTiming.usingFallback ? '，暂以样板音频估' : ''}，播完后 {fmtSpokenSeconds(audioTiming.reviewSec)} 检查期，随后自动进入）→ 阅读 {Number.isFinite(Number(exam.durationMinutes?.reading)) && Number(exam.durationMinutes?.reading) > 0 ? Number(exam.durationMinutes.reading) : 60} 分钟{isPairedRun ? '，阅读结束后直接交卷（本套无写作）' : ' → 写作 60 分钟'}。</li>
               <li>进度每作答一次即保存在本机，页面刷新或休眠后自动恢复，超时会按真实时间自动交卷流转。</li>
               <li>同一份试卷同一时间只允许一个窗口作答，在其他窗口打开会进入只读等待。</li>
               <li>考中不提供 AI 与教学提示；全部交卷后统一出成绩与复盘材料。</li>
@@ -813,6 +932,7 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
 
   const running = state.phase === 'running'
   const stage = currentStage(state)
+  const activeStages = stagesForState(state)
   const paused = state.pausedAt != null
 
   // 锁未到手（获取中）：绝不渲染阶段组件（听力会自动播放音频），也不挂命令桥。
@@ -832,6 +952,7 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
   if (!running && state.phase === 'finished') {
     return (
       <ResultsView
+        key={state.attemptId}
         state={state}
         exam={exam}
         copied={copied}
@@ -880,7 +1001,7 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
           <span className="exam-header-sub">{state.strict ? '严格模考' : '练习模式'}</span>
         </div>
         <ol className="exam-stagetabs" aria-label="考试阶段">
-          {STAGES.map((name, idx) => (
+          {activeStages.map((name, idx) => (
             <li
               key={name}
               className="exam-stagetab"
@@ -979,6 +1100,7 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
             {...stageProps}
             stageFlushRef={stageFlushRef}
             syncCommit={commitWritingSync}
+            syncPersist={persistWritingSync}
           />
         )}
       </main>
@@ -998,6 +1120,8 @@ export default function ExamRunner({ exam = DEFAULT_EXAM, onBack }) {
 // ---- 结果页：40/40 计分 + 写作词数 + 逐题证据（题干/答案/样卷解析）+ 可复制 AI 提示词 ----
 
 function ResultsView({ state, exam, copied, promptFallback, saveError, archiveError, onCopy, onRetrySave, onRetryArchive, onExit, onBack }) {
+  // 逐题复盘当前科（null = 原成绩页）：「返回」只回到本成绩页，不卸载整卷成绩。
+  const [reviewSection, setReviewSection] = useState(null)
   const results = state.results ?? computeResults(state, exam)
   if (!results) {
     return (
@@ -1013,23 +1137,85 @@ function ResultsView({ state, exam, copied, promptFallback, saveError, archiveEr
   const expiredLabels = Object.entries(results.expired ?? {})
     .filter(([, value]) => value)
     .map(([name]) => STAGE_LABELS[name])
+  // 无写作证据即听读两阶段：不渲染写作卡/证据节，不计写作时长（更不伪造写作分）。
+  const hasWritingEvidence = Array.isArray(results.writing) && results.writing.length > 0
+  // 实际用时只报 conductor 记录的各阶段秒数之和；缺失即不报，绝不推算等级/分数。
+  const stageSeconds = results.stageSeconds ?? {}
+  const elapsedStages = hasWritingEvidence ? STAGES : ['listening', 'reading']
+  const totalElapsedSeconds = elapsedStages.every(name => Number.isFinite(Number(stageSeconds[name])) && stageSeconds[name] != null)
+    ? elapsedStages.reduce((sum, name) => sum + Number(stageSeconds[name]), 0)
+    : null
+  const listeningBandLabel = estimatedBandLabel('listening', results.listening?.correct, results.listening?.total)
+  const readingBandLabel = estimatedBandLabel('reading', results.reading?.correct, results.reading?.total)
+  // 逐题精听 / 逐题精读：全高替换为真实 StudyReview，返回回到原成绩页（不触发重考/清快照）。
+  // 不自动播放：回放字幕由 StudyReview 内组件按用户手势控制。
+  if (reviewSection && results[reviewSection]) {
+    return (
+      <div className="exam-runner exam-runner--review">
+        <div className="exam-review-host">
+          <StudyReviewBoundary
+            fallback={(
+              <div className="exam-review-fallback">
+                <p>复盘载入失败，成绩不受影响。</p>
+                <button type="button" className="exam-btn" onClick={() => setReviewSection(null)}>返回成绩</button>
+              </div>
+            )}
+          >
+            <Suspense fallback={<p className="exam-review-loading">正在载入复盘…</p>}>
+              <StudyReview
+                exam={exam}
+                section={reviewSection}
+                results={results[reviewSection]}
+                data={state.data?.[reviewSection]}
+                elapsedSeconds={stageSeconds[reviewSection] ?? undefined}
+                onBack={() => setReviewSection(null)}
+              />
+            </Suspense>
+          </StudyReviewBoundary>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="exam-runner">
       <section className="exam-results" aria-label="模考结果">
         <header className="exam-results-head">
           <h1>模考成绩</h1>
-          <p className="exam-results-sub">{exam.title} · {state.strict ? '严格模考' : '练习模式'}{expiredLabels.length > 0 ? ` · ${expiredLabels.join('、')}到时自动交卷` : ''}</p>
+          <p className="exam-results-sub">{exam.title} · {state.strict ? '严格模考' : '练习模式'}{totalElapsedSeconds != null ? ` · 用时 ${fmtClock(totalElapsedSeconds)}` : ''}{expiredLabels.length > 0 ? ` · ${expiredLabels.join('、')}到时自动交卷` : ''}</p>
         </header>
         <div className="exam-scorecards">
           <div className="exam-scorecard">
             <span className="exam-scorecard-label">听力</span>
             <span className="exam-scorecard-value">{results.listening.correct}/{results.listening.total}</span>
+            {listeningBandLabel && (
+              <span className="exam-scorecard-band" title={ESTIMATED_BAND_TOOLTIP}>{listeningBandLabel}</span>
+            )}
+            {Number.isFinite(Number(stageSeconds.listening)) && stageSeconds.listening != null && (
+              <span className="exam-scorecard-elapsed">用时 {fmtClock(stageSeconds.listening)}</span>
+            )}
+            {results.listening.total > 0 && (
+              <button type="button" className="exam-btn exam-scorecard-btn" onClick={() => setReviewSection('listening')}>
+                逐题精听
+              </button>
+            )}
           </div>
           <div className="exam-scorecard">
             <span className="exam-scorecard-label">阅读</span>
             <span className="exam-scorecard-value">{results.reading.correct}/{results.reading.total}</span>
+            {readingBandLabel && (
+              <span className="exam-scorecard-band" title={ESTIMATED_BAND_TOOLTIP}>{readingBandLabel}</span>
+            )}
+            {Number.isFinite(Number(stageSeconds.reading)) && stageSeconds.reading != null && (
+              <span className="exam-scorecard-elapsed">用时 {fmtClock(stageSeconds.reading)}</span>
+            )}
+            {results.reading.total > 0 && (
+              <button type="button" className="exam-btn exam-scorecard-btn" onClick={() => setReviewSection('reading')}>
+                逐题精读
+              </button>
+            )}
           </div>
-          {results.writing.map(task => (
+          {hasWritingEvidence && results.writing.map(task => (
             <div className="exam-scorecard" key={task.id}>
               <span className="exam-scorecard-label">写作 Task {task.taskNumber}</span>
               <span className="exam-scorecard-value" data-met={task.met || undefined}>{task.words}/{task.minWords} 词</span>
@@ -1040,6 +1226,8 @@ function ResultsView({ state, exam, copied, promptFallback, saveError, archiveEr
           <button type="button" className="exam-btn exam-btn-primary" onClick={onCopy}>
             {copied ? '已复制 AI 复盘提示词' : '复制 AI 复盘提示词'}
           </button>
+          {/* 新一轮 = 走与退出相同的归档后回预检路径（归档未成功时 onExit 会拦截并提示重试） */}
+          <button type="button" className="exam-btn" onClick={onExit}>新一轮</button>
           {/* 退出只清草稿快照；已归档成绩保留在「历史成绩」里，文案必须说清这一点 */}
           <button type="button" className="exam-btn" onClick={onExit}>退出并清除草稿（历史成绩保留）</button>
           {onBack && <button type="button" className="exam-btn" onClick={onBack}>返回选卷</button>}
@@ -1067,18 +1255,20 @@ function ResultsView({ state, exam, copied, promptFallback, saveError, archiveEr
           <summary>阅读逐题证据（{results.reading.correct}/{results.reading.total}）</summary>
           <ReviewTable items={results.reading.items} />
         </details>
-        <details className="exam-review" open>
-          <summary>写作原文与词数证据</summary>
-          {results.writing.map(task => (
-            <div className="exam-writing-evidence" key={task.id}>
-              <p className="exam-writing-evidence-head">
-                Task {task.taskNumber} · {task.words}/{task.minWords} 词 · {task.met ? '达标' : '未达标'}
-              </p>
-              <p className="exam-writing-evidence-prompt">{task.prompt}</p>
-              <pre className="exam-writing-evidence-text">{task.text === '' ? '（未作答）' : task.text}</pre>
-            </div>
-          ))}
-        </details>
+        {hasWritingEvidence && (
+          <details className="exam-review" open>
+            <summary>写作原文与词数证据</summary>
+            {results.writing.map(task => (
+              <div className="exam-writing-evidence" key={task.id}>
+                <p className="exam-writing-evidence-head">
+                  Task {task.taskNumber} · {task.words}/{task.minWords} 词 · {task.met ? '达标' : '未达标'}
+                </p>
+                <p className="exam-writing-evidence-prompt">{task.prompt}</p>
+                <pre className="exam-writing-evidence-text">{task.text === '' ? '（未作答）' : task.text}</pre>
+              </div>
+            ))}
+          </details>
+        )}
         {/* 仅结果页渲染的证据面板（E3 提供）；缺失或渲染失败时降级为不渲染 */}
         <Suspense fallback={null}>
           <EvidenceBoundary>

@@ -12,14 +12,18 @@
   --cxl-accent-soft: #ccfbf1;
   --cxl-cue: #fef3c7;
   --cxl-danger: #b91c1c;
+  --cxl-answer: #047857;
+  --cxl-flag: #b45309;
 
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-height: 0;
   height: 100%;
+  background: var(--cxl-bg);
   color: var(--cxl-text);
-  font-size: 14px;
+  /* 字号缩放变量（A−/A+ 改写）：题面/选项/输入框统一以此为基准，避免局部字号漂移 */
+  font-size: var(--cxl-size, 17px);
   line-height: 1.5;
 }
 
@@ -35,6 +39,8 @@
     --cxl-accent-soft: #134e4a;
     --cxl-cue: #3f2d0c;
     --cxl-danger: #f87171;
+    --cxl-answer: #34d399;
+    --cxl-flag: #fbbf24;
   }
 }
 
@@ -49,6 +55,8 @@
   --cxl-accent-soft: #134e4a;
   --cxl-cue: #3f2d0c;
   --cxl-danger: #f87171;
+  --cxl-answer: #34d399;
+  --cxl-flag: #fbbf24;
 }
 
 [data-theme='light'] .cxl-root {
@@ -62,30 +70,64 @@
   --cxl-accent-soft: #ccfbf1;
   --cxl-cue: #fef3c7;
   --cxl-danger: #b91c1c;
+  --cxl-answer: #047857;
+  --cxl-flag: #b45309;
 }
 
 .cxl-preload {
   display: none;
 }
 
-/* ---- 小节导航 ---- */
+.cxl-root button:focus-visible,
+.cxl-root select:focus-visible,
+.cxl-root input:focus-visible {
+  outline: 2px solid var(--cxl-accent);
+  outline-offset: 1px;
+}
+
+/* ---- 底部题目导航（与 Reading 页脚同构，常驻底部） ---- */
+.cxl-footer {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 5;
+}
+
 .cxl-nav {
+  flex: 0 0 auto;
+  min-height: 42px;
+  box-sizing: border-box;
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  flex-wrap: nowrap;
   gap: 6px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--cxl-border-soft);
+  background: var(--cxl-bg);
+  overflow: visible;
+}
+
+.cxl-nav-group {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .cxl-nav-part {
-  display: flex;
+  flex: none;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 8px;
   border: 1px solid var(--cxl-border);
   border-radius: 8px;
-  background: var(--cxl-panel);
+  background: transparent;
   color: var(--cxl-text);
   cursor: pointer;
   font: inherit;
+  font-size: 0.82em;
+  white-space: nowrap;
 }
 
 .cxl-nav-part.is-active {
@@ -96,10 +138,61 @@
 
 .cxl-nav-meta {
   color: var(--cxl-text-dim);
-  font-size: 12px;
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.cxl-nav-nums {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 3px;
+}
+
+.cxl-nav-num {
+  flex: 0 0 auto;
+  min-width: 26px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 1px solid var(--cxl-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cxl-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cxl-nav-num.is-answered {
+  border-color: var(--cxl-answer);
+  color: var(--cxl-answer);
+  font-weight: 700;
+}
+
+.cxl-nav-num.is-flagged {
+  background: var(--cxl-flag);
+  border-color: var(--cxl-flag);
+  color: #ffffff;
+}
+
+.cxl-nav-num.is-current {
+  border-color: var(--cxl-accent);
+  background: var(--cxl-accent-soft);
+  color: var(--cxl-text);
+  box-shadow: inset 0 0 0 1px var(--cxl-accent);
+}
+
+.cxl-nav-num.is-flagged.is-current {
+  background: var(--cxl-flag);
+  border-color: var(--cxl-accent);
+  color: #ffffff;
 }
 
 .cxl-nav-live {
@@ -115,8 +208,41 @@
   50% { opacity: 0.3; }
 }
 
-/* ---- 播放条与状态 ---- */
-.cxl-player {
+/* 字号缩放（A−/A+）：与底部导航同排紧凑控件，缩放覆盖题面/空白/表格/选项 */
+.cxl-zoom {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 6px;
+}
+
+.cxl-zoom-btn {
+  min-width: 32px;
+  min-height: 28px;
+  padding: 2px 7px;
+  font-size: 0.82em;
+  font-weight: 600;
+}
+
+.cxl-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 预览暂存条：sticky 常驻可见，开始按钮为唯一的主操作 */
+.cxl-preview-bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -125,6 +251,31 @@
   border: 1px solid var(--cxl-border-soft);
   border-radius: 10px;
   background: var(--cxl-panel);
+}
+
+.cxl-preview-note {
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--cxl-text-dim);
+}
+
+.cxl-preview-start {
+  min-height: 34px;
+  padding: 6px 18px;
+}
+
+/* ---- 播放条与状态 ---- */
+.cxl-player {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--cxl-border-soft);
+  border-radius: 10px;
+  background: var(--cxl-panel);
+  overflow: visible;
 }
 
 .cxl-player-part {
@@ -138,17 +289,29 @@
 }
 
 .cxl-seek {
-  flex: 1 1 160px;
-  min-width: 120px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.cxl-free-jump {
-  display: flex;
+.cxl-play-select {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  white-space: nowrap;
+}
+
+.cxl-play-select select {
+  padding: 4px 6px;
+  border: 1px solid var(--cxl-border);
+  border-radius: 8px;
+  background: var(--cxl-bg);
+  color: var(--cxl-text);
+  font: inherit;
 }
 
 .cxl-btn {
+  min-height: 32px;
   padding: 5px 12px;
   border: 1px solid var(--cxl-border);
   border-radius: 8px;
@@ -230,11 +393,11 @@
 
 .cxl-part-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 1.08em;
 }
 
 .cxl-chip {
-  font-size: 11px;
+  font-size: 0.78em;
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--cxl-border);
@@ -285,22 +448,21 @@
 
 .cxl-q-num {
   flex: none;
-  width: 24px;
-  height: 24px;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--cxl-accent-soft);
+  align-items: baseline;
   color: var(--cxl-text);
   font-weight: 700;
-  font-size: 12px;
+  font-size: 0.95em;
+}
+
+.cxl-q-num::after {
+  content: '.';
 }
 
 .cxl-q-instruction {
   flex: 1;
   color: var(--cxl-text-dim);
-  font-size: 12px;
+  font-size: 0.88em;
 }
 
 .cxl-flag {
@@ -308,7 +470,9 @@
   border: none;
   background: none;
   cursor: pointer;
-  font-size: 15px;
+  font-size: 1.07em;
+  min-width: 32px;
+  min-height: 32px;
   color: var(--cxl-text-dim);
   padding: 2px 6px;
 }
@@ -324,6 +488,33 @@
   gap: 6px;
 }
 
+.cxl-q-prompt {
+  flex-basis: 100%;
+  margin: 2px 0 4px;
+  color: var(--cxl-text);
+}
+
+.cxl-choices-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.cxl-figure {
+  margin: 4px 0 8px;
+  padding: 8px;
+  border: 1px solid var(--cxl-border-soft);
+  border-radius: 8px;
+  background: var(--cxl-panel);
+  overflow-x: auto;
+}
+
+.cxl-figure img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
 .cxl-input {
   min-width: 14ch;
   padding: 4px 8px;
@@ -337,6 +528,27 @@
 .cxl-input:focus {
   outline: 2px solid var(--cxl-accent);
   outline-offset: 1px;
+}
+
+/* 非作答空位记号的视觉空白（无下划线字符、无第二个输入框） */
+.cxl-blank {
+  display: inline-block;
+  width: 7em;
+  max-width: 100%;
+  height: 1em;
+  margin: 0 0.25em;
+  border-bottom: 2px solid var(--cxl-border);
+  vertical-align: baseline;
+}
+
+/* 原生补全组容器：字号随 A−/A+ 同步缩放（含其表格/空白，由共享组件以 inherit 字号渲染） */
+.cxl-completion {
+  font-size: 1em;
+  overflow-x: auto;
+}
+
+.cxl-completion-question {
+  padding: 10px 12px;
 }
 
 .cxl-choices {
@@ -359,6 +571,174 @@
 
 .cxl-choice.is-selected {
   background: var(--cxl-accent-soft);
+}
+
+/* ---- 地图匹配组：左侧 contain 地图（组内 sticky）+ 右侧紧凑答案表 ---- */
+.cxl-map-group {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--cxl-border-soft);
+  border-radius: 8px;
+}
+
+.cxl-map-instruction {
+  margin: 0 0 6px;
+  color: var(--cxl-text-dim);
+  font-size: 0.88em;
+}
+
+.cxl-map-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cxl-map-figure {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: clamp(210px, 46vh, 430px);
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--cxl-border-soft);
+  border-radius: 8px;
+  background: var(--cxl-panel);
+}
+
+.cxl-map-figure img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  min-width: 0;
+  object-fit: contain;
+  display: block;
+}
+
+.cxl-map-table-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--cxl-border-soft);
+  border-radius: 8px;
+  background: var(--cxl-bg);
+}
+
+.cxl-map-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cxl-map-table thead th {
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--cxl-border);
+  color: var(--cxl-text-dim);
+  font-size: 0.88em;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.cxl-map-table thead th:first-child {
+  padding-left: 6px;
+  text-align: left;
+}
+
+.cxl-map-table tbody th,
+.cxl-map-table tbody td {
+  padding: 2px;
+  border-top: 1px solid var(--cxl-border-soft);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.cxl-map-table tbody tr:first-child th,
+.cxl-map-table tbody tr:first-child td {
+  border-top: 0;
+}
+
+.cxl-map-table .cxl-map-row {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.cxl-map-table .cxl-map-row.is-cue {
+  background: var(--cxl-cue);
+}
+
+.cxl-map-table tbody th.cxl-map-qcell {
+  padding: 3px 6px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.cxl-map-qhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cxl-map-prompt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cxl-map-row .cxl-flag {
+  flex: none;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px 4px;
+}
+
+.cxl-map-table tbody td.cxl-map-cell {
+  padding: 2px 1px;
+}
+
+.cxl-map-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 26px;
+  min-height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cxl-map-choice:hover {
+  background: var(--cxl-panel);
+}
+
+.cxl-map-choice.is-selected {
+  background: var(--cxl-accent-soft);
+}
+
+.cxl-map-choice input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--cxl-accent);
+  cursor: pointer;
+}
+
+.cxl-map-choice input[type='radio']:disabled {
+  cursor: not-allowed;
 }
 
 /* ---- 设备试音 ---- */
@@ -405,20 +785,54 @@
   min-width: 4ch;
 }
 
+/* ---- 矮屏（约 1000×620）：导航保持单行紧凑、始终可见 ---- */
+@media (max-height: 700px) {
+  .cxl-nav {
+    min-height: 38px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+
+  .cxl-nav-part,
+  .cxl-zoom-btn {
+    min-height: 26px;
+  }
+
+  .cxl-nav-num {
+    min-width: 24px;
+    height: 26px;
+  }
+}
+
+/* ---- 较窄屏：地图与答案表上下堆叠，避免页面横向溢出 ---- */
+@media (max-width: 760px) {
+  .cxl-map-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cxl-map-figure {
+    position: static;
+    height: clamp(180px, 38vh, 300px);
+  }
+}
+
 /* ---- 窄屏 ---- */
 @media (max-width: 640px) {
-  .cxl-root {
-    font-size: 13px;
+  .cxl-nav {
+    flex-wrap: wrap;
   }
 
   .cxl-nav-part {
-    padding: 5px 8px;
+    padding: 2px 6px;
   }
 
-  .cxl-player,
   .cxl-device-controls {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .cxl-player {
+    flex-wrap: wrap;
   }
 
   .cxl-seek {

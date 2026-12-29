@@ -108,35 +108,21 @@ final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
             }
         }
     }
-    // 仅有的两个可放行子框目标：
-    // 1) 内置本地 room：Bundle/web/cambridge-room/index.html（须为子框，绝不当主框加载）；
-    // 2) 第三方题源源站限 exercised 路径：/cambridge-ielts-{11..14}/test-{1..4}[/listening|reading|writing[/section-|passage-|task-N]]。
-    // 主框仅允许内置 index.html（既有 SPA 路由）；远程页永不当主框，子框不得把顶层换成远程页。
+    // 离线限制（恢复 b8edf87 早期形态，保留可信本地框保护）：
+    // 主框仅允许内置本地 index.html（既有 SPA 路由）；无远程子框、无嵌入房间页，
+    // 远程页永不当主框也不得把顶层换成子框。仅可信本地框内用户真实点击的
+    // HTTPS 学习链接可走系统浏览器（targetFrame==nil 的脚本 window.open 不外开，
+    // HTTP 永不放行）；下载仅限可信本地框触发的 blob 本地导出。
     private func isStrictHTTPS(_ url: URL) -> Bool {
         guard url.scheme == "https" else { return false }
         guard url.user?.isEmpty ?? true, url.password?.isEmpty ?? true else { return false }
         guard url.port == nil || url.port == 443 else { return false }
         return true
     }
-    private func isExercisedRemotePath(_ url: URL) -> Bool {
-        guard isStrictHTTPS(url), url.host?.lowercased() == "cambridgeielts.org" else { return false }
-        let parts = url.pathComponents.filter { $0 != "/" }
-        guard parts.count >= 2, parts.count <= 4 else { return false }
-        guard ["cambridge-ielts-11", "cambridge-ielts-12", "cambridge-ielts-13", "cambridge-ielts-14"].contains(parts[0]),
-              ["test-1", "test-2", "test-3", "test-4"].contains(parts[1]) else { return false }
-        if parts.count == 2 { return true }
-        guard ["listening", "reading", "writing"].contains(parts[2]) else { return false }
-        if parts.count == 3 { return true }
-        let leaf = parts[3]
-        if parts[2] == "listening" { return ["section-1", "section-2", "section-3", "section-4"].contains(leaf) }
-        if parts[2] == "reading" { return ["passage-1", "passage-2", "passage-3"].contains(leaf) }
-        return ["task-1", "task-2"].contains(leaf)
-    }
     private func isTrustedLocalURL(_ url: URL?) -> Bool {
         guard let url, url.isFileURL else { return false }
         let path = url.standardizedFileURL.path
         return path == root.appendingPathComponent("index.html").standardizedFileURL.path
-            || path == root.appendingPathComponent("cambridge-room/index.html").standardizedFileURL.path
     }
     private func isTrustedLocalFrame(_ frame: WKFrameInfo?) -> Bool {
         guard let frame else { return false }
@@ -156,25 +142,13 @@ final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         if url.isFileURL {
             let path = url.standardizedFileURL.path
             let mainIndex = root.appendingPathComponent("index.html").standardizedFileURL.path
-            let roomIndex = root.appendingPathComponent("cambridge-room/index.html").standardizedFileURL.path
             if path == mainIndex && isMainFrame {decisionHandler(.allow);return}
-            if path == roomIndex && !isMainFrame {decisionHandler(.allow);return}
             decisionHandler(.cancel);return
         }
-        if isExercisedRemotePath(url) && !isMainFrame && action.targetFrame != nil {
-            decisionHandler(.allow);return
-        }
-        // 仅可信本地框（主框 index / 本地 room 子框）内真实点击的 HTTPS 才走系统浏览器；
-        // Cambridge 主机只允许 exercised 精确路径。targetFrame==nil 的脚本 window.open（多为
-        // navigationType=.other）不再系统打开，远程子框内任何点击也不外开。HTTP 永不放行。
+        // 仅可信本地框（主框 index）内真实点击的 HTTPS 才走系统浏览器；
+        // targetFrame==nil 的脚本 window.open（多为 navigationType=.other）
+        // 不再系统打开。HTTP 永不放行。
         if action.navigationType == .linkActivated && isTrustedLocalSource(action) && isStrictHTTPS(url) {
-            let host = url.host?.lowercased() ?? ""
-            if host.contains("cambridgeielts") && host != "cambridgeielts.org" {
-                decisionHandler(.cancel);return
-            }
-            if host == "cambridgeielts.org" && !isExercisedRemotePath(url) {
-                decisionHandler(.cancel);return
-            }
             NSWorkspace.shared.open(url)
         }
         decisionHandler(.cancel)

@@ -1,0 +1,272 @@
+/* LocalUnitPicker · 分篇练习目录
+   作用域收在 .local-unit-picker；控件统一 32px 紧凑高度，选中态用海绿软底区分。
+   嵌在 .fex-home 内时继承其主题变量，独立使用时回退到同色系本地变量。 */
+
+.local-unit-picker {
+  --lu-accent: #0f766e;
+  --lu-accent-hover: #115e59;
+  --lu-accent-soft: rgba(15, 118, 110, 0.1);
+  --lu-accent-border: rgba(15, 118, 110, 0.38);
+
+  margin-top: 14px;
+  color: var(--text-primary);
+}
+
+.fex-home .local-unit-picker {
+  --lu-accent: var(--fex-accent);
+  --lu-accent-hover: var(--fex-accent-hover);
+  --lu-accent-soft: var(--fex-accent-soft);
+  --lu-accent-border: var(--fex-accent-border);
+}
+
+[data-theme='dark'] .local-unit-picker {
+  --lu-accent: #2aa79b;
+  --lu-accent-hover: #35bcb0;
+  --lu-accent-soft: rgba(42, 167, 155, 0.16);
+  --lu-accent-border: rgba(42, 167, 155, 0.45);
+}
+
+/* ── 搜索与筛选 ─────────────────────────────────── */
+.lu-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lu-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.local-unit-picker .lu-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.local-unit-picker .lu-search-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.lu-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.local-unit-picker .lu-btn {
+  appearance: none;
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.local-unit-picker .lu-btn:hover:not(:disabled) {
+  border-color: var(--lu-accent-border);
+  color: var(--text-primary);
+}
+
+.local-unit-picker .lu-btn[aria-pressed='true'] {
+  border-color: var(--lu-accent-border);
+  background: var(--lu-accent-soft);
+  color: var(--lu-accent);
+  font-weight: 700;
+}
+
+.local-unit-picker .lu-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.local-unit-picker .lu-btn:focus-visible,
+.local-unit-picker .lu-search-input:focus-visible,
+.local-unit-picker .lu-part-select:focus-visible,
+.local-unit-picker .lu-row:focus-visible {
+  outline: 2px solid var(--lu-accent);
+  outline-offset: 2px;
+}
+
+.lu-part-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.local-unit-picker .lu-part-select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* ── 目录计数与行 ───────────────────────────────── */
+.lu-count {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.lu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.local-unit-picker .lu-row {
+  appearance: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.local-unit-picker .lu-row:hover {
+  border-color: var(--lu-accent-border);
+  background: var(--lu-accent-soft);
+}
+
+.lu-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lu-row-action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 4px 9px;
+  border: 1px solid var(--lu-accent-border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--lu-accent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.local-unit-picker .lu-row:hover .lu-row-action {
+  border-color: var(--lu-accent);
+  background: var(--lu-accent-soft);
+}
+
+.local-unit-picker .lu-row[data-progress='running'] .lu-row-action {
+  border-color: var(--lu-accent);
+}
+
+.local-unit-picker .lu-row[data-progress='finished'] .lu-row-action {
+  background: var(--lu-accent-soft);
+  color: var(--lu-accent);
+}
+
+.lu-row-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lu-row-detail {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.lu-row-meta {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.lu-empty {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+
+/* ── 分页 ───────────────────────────────────────── */
+.lu-pagination {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lu-page-info {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .lu-search {
+    flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .local-unit-picker .lu-btn,
+  .local-unit-picker .lu-row,
+  .lu-row-action {
+    transition: none;
+  }
+}

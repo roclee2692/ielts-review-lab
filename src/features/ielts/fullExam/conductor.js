@@ -1,4 +1,8 @@
-// 机考总控（conductor）：听力 → 阅读 → 写作 自动流转。
+// 机考总控（conductor）：听力 → 阅读 → 写作 自动流转；可信精选听读（paired）
+// 只有听力 → 阅读两阶段，阅读结束直接统一交卷（无写作阶段/写作证据）。
+// 界面层（ExamRunner）只把 paperLibrary 精确身份校验通过且 kind=paired 的
+// 完整 40/40 卷以 trustedPaired=true 交给 resolveExamStages；其余任何卷
+// （含结构相近的导入残卷）一律走标准三阶段，绝不凭结构猜测进入两阶段。
 // - 一次考前预检（preflight 由界面层负责，本模块只管开考后的状态机）
 // - 阅读/写作按配置时长限时；听力由音频驱动，播完后的检查期以 data.listening.reviewDeadline
 //   （绝对墙钟）标记，由 Listening 组件写回、本模块负责超时流转与暂停冻结
@@ -13,6 +17,7 @@ import { scoreSection, writingEvidence, countWords } from './scoring.js'
 
 export const EXAM_SNAPSHOT_KEY = 'irl-exam-session-v2'
 export const STAGES = ['listening', 'reading', 'writing']
+export const PAIRED_STAGES = ['listening', 'reading']
 export const STAGE_LABELS = { listening: '听力', reading: '阅读', writing: '写作' }
 export const LISTENING_REVIEW_SECONDS = 120
 
@@ -28,6 +33,32 @@ export function flattenQuestions(exam, stage) {
   if (stage === 'listening') return (exam?.listening?.parts ?? []).flatMap(part => part.questions ?? [])
   if (stage === 'reading') return (exam?.reading?.passages ?? []).flatMap(passage => passage.questions ?? [])
   return []
+}
+
+// 阶段表规范化：只认 STAGES 内的阶段并按标准顺序输出；缺席/非法一律回落标准三阶段，
+// 保证旧快照（无 stages 字段）与标准整卷行为逐字不变。
+function normalizeStages(stages) {
+  if (!Array.isArray(stages) || stages.length === 0) return [...STAGES]
+  const picked = STAGES.filter(stage => stages.includes(stage))
+  return picked.length > 0 ? picked : [...STAGES]
+}
+
+export function stagesForState(state) {
+  return normalizeStages(state?.stages)
+}
+
+// 按卷派生阶段表：仅当调用方已证明本卷可信（注册表精确对象）且 kind=paired、
+// 听力/阅读题目实数皆为 40 时才走听读两阶段；任何不满足者都是标准三阶段。
+export function resolveExamStages(exam, { trustedPaired = false } = {}) {
+  if (
+    trustedPaired
+    && exam?.kind === 'paired'
+    && flattenQuestions(exam, 'listening').length === 40
+    && flattenQuestions(exam, 'reading').length === 40
+  ) {
+    return [...PAIRED_STAGES]
+  }
+  return [...STAGES]
 }
 
 function createStageData(exam) {
@@ -48,13 +79,14 @@ function makeAttemptId(now) {
   return `att-${now}-${rand}`
 }
 
-export function startExam({ exam, strict, wallNow = Date.now }) {
+export function startExam({ exam, strict, stages, wallNow = Date.now }) {
   const now = wallNow()
   return {
     version: 1,
     attemptId: makeAttemptId(now),
     examId: exam?.id ?? '',
     examTitle: exam?.title ?? '',
+    stages: normalizeStages(stages),
     strict: Boolean(strict),
     phase: 'running',
     stageIndex: 0,
@@ -76,13 +108,14 @@ export function startExam({ exam, strict, wallNow = Date.now }) {
 }
 
 export function currentStage(state) {
-  return STAGES[state?.stageIndex ?? 0] ?? 'listening'
+  const stages = stagesForState(state)
+  return stages[state?.stageIndex ?? 0] ?? stages[0] ?? 'listening'
 }
 
 // 当前阶段剩余毫秒；听力为 null（音频驱动）；暂停时返回冻结值。
 export function remainingMs(state, wallNowMs = Date.now()) {
   if (!state || state.phase !== 'running') return 0
-  if (state.stageIndex === 0) return null
+  if (currentStage(state) === 'listening') return null
   if (state.pausedAt != null) return state.pausedRemainingMs ?? 0
   const stage = currentStage(state)
   const deadline = state.deadline[stage]
@@ -106,8 +139,9 @@ export function advance(state, { fromStage = null, expired = false, exam = null,
     pausedAt: null,
     pausedRemainingMs: null,
   }
-  if (state.stageIndex < STAGES.length - 1) {
-    const nextStage = STAGES[state.stageIndex + 1]
+  const stages = stagesForState(state)
+  if (state.stageIndex < stages.length - 1) {
+    const nextStage = stages[state.stageIndex + 1]
     next.stageIndex = state.stageIndex + 1
     next.stageStartedAt = { ...state.stageStartedAt, [nextStage]: now }
     next.deadline = { ...state.deadline, [nextStage]: now + state.durations[nextStage] }
@@ -151,7 +185,7 @@ export function tickExam(state, exam, wallNowMs = Date.now()) {
 export function pauseExam(state, wallNow = Date.now) {
   if (!state || state.strict || state.phase !== 'running' || state.pausedAt != null) return state
   const now = wallNow()
-  if (state.stageIndex === 0) {
+  if (currentStage(state) === 'listening') {
     // 听力：冻结检查期剩余时间（音频播放期间没有 reviewDeadline，只挂暂停标记）
     const reviewDeadline = state.data?.listening?.reviewDeadline ?? null
     const remaining = reviewDeadline == null ? null : Math.max(0, reviewDeadline - now)
@@ -166,7 +200,7 @@ export function pauseExam(state, wallNow = Date.now) {
 export function resumeExam(state, wallNow = Date.now) {
   if (!state || state.pausedAt == null) return state
   const now = wallNow()
-  if (state.stageIndex === 0) {
+  if (currentStage(state) === 'listening') {
     // 听力：按冻结的剩余值重设检查期 deadline；暂停时还在放音频则维持 null
     const reviewDeadline = state.pausedRemainingMs == null ? null : now + state.pausedRemainingMs
     return {
@@ -200,16 +234,20 @@ export function stageIncomplete(state, exam) {
 export function computeResults(state, exam) {
   if (state?.results) return state.results
   if (!state || !exam) return null
+  const stages = stagesForState(state)
   const listening = scoreSection(flattenQuestions(exam, 'listening'), state.data.listening.answers)
   const reading = scoreSection(flattenQuestions(exam, 'reading'), state.data.reading.answers)
-  const writing = writingEvidence(exam.writing, state.data.writing.answers)
+  // 无写作阶段（可信听读两阶段）不产出写作证据：成绩里没有写作项，绝不伪造空分数。
+  const writing = stages.includes('writing') ? writingEvidence(exam.writing, state.data.writing.answers) : []
   const stageSeconds = {}
-  for (const stage of STAGES) {
+  for (const stage of stages) {
     const start = state.stageStartedAt[stage]
     const end = state.stageFinishedAt[stage] ?? state.submittedAt
     stageSeconds[stage] = start != null && end != null ? Math.max(0, Math.round((end - start) / 1000)) : null
   }
-  return { listening, reading, writing, stageSeconds, expired: { ...state.stageExpired } }
+  const expired = {}
+  for (const stage of stages) expired[stage] = Boolean(state.stageExpired?.[stage])
+  return { listening, reading, writing, stageSeconds, expired }
 }
 
 // ---- 快照持久化：每次作答都保存；写入失败重试一次并把错误暴露给界面 ----
@@ -244,7 +282,9 @@ export function loadSnapshot(storage = defaultStorage()) {
     const state = JSON.parse(raw)
     if (state?.version !== 1 || typeof state.examId !== 'string' || !state.examId) return null
     if (state.phase !== 'running' && state.phase !== 'finished') return null
-    if (!Number.isInteger(state.stageIndex) || state.stageIndex < 0 || state.stageIndex >= STAGES.length) return null
+    // 阶段数以快照自带 stages 为准（听读两阶段快照 stageIndex 只到 1）；旧快照无此字段回落三阶段。
+    const stages = normalizeStages(state.stages)
+    if (!Number.isInteger(state.stageIndex) || state.stageIndex < 0 || state.stageIndex >= stages.length) return null
     if (!state.data?.listening || !state.data?.reading || !state.data?.writing) return null
     return state
   } catch {

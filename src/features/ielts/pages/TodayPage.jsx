@@ -10,9 +10,31 @@ import { buildAbilityProfile, topRecommendations } from '../domain/learningModel
 import { loadState as loadDictationState } from '../dictation/store.js'
 import { dueMistakes, listenStats, mistakeList, rateText } from '../domain/speedDictation.js'
 import { getWritingLadder } from '../core/index.js'
+import { BUNDLED_PAPERS } from '../fullExam/paperLibrary.js'
 import './today.css'
 
 const labels={reading:'阅读',listening:'听力',writing:'作文'}
+const SECTIONS=[['full','全卷'],['listening','听力'],['reading','阅读'],['writing','写作']]
+function printedTest(paper){
+  // Cambridge 12 存储索引 1–4 对应印刷 Test 5–8；id 与链接仍用存储索引。
+  return paper?.book===12&&paper?.test>=1&&paper?.test<=4?paper.test+4:paper?.test
+}
+function paperLabel(paper){
+  if(paper?.book!=null&&paper?.test!=null)return `剑${paper.book} · Test ${printedTest(paper)}`
+  return paper?.title||paper?.id||''
+}
+function paperSecondaryTitle(paper,label){
+  const title=typeof paper?.title==='string'?paper.title.trim():''
+  if(!title||title===label)return ''
+  if(paper?.book!=null&&paper?.test!=null&&title.includes(String(paper.book))&&(title.includes(String(paper.test))||title.includes(String(printedTest(paper)))))return ''
+  return title
+}
+function isPairedPaper(paper){
+  return paper?.kind==='paired'||paper?.originLabel==='精选听读'||/^j\d+$/i.test(String(paper?.id||''))
+}
+function sectionsForPaper(paper){
+  return isPairedPaper(paper)?SECTIONS.filter(([section])=>section==='listening'||section==='reading'):SECTIONS
+}
 const clock=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':')
 
 function currentWork(){
@@ -49,7 +71,7 @@ export default function TodayPage(){
   const issue=queue.mistakeGroups.find(group=>confirmedCauses.has(group.cause))
   const focus=reviewRecurrence(records,sessions).find(item=>item.recurred>0)
   const reminders=[]
-  if(mock&&!mock.done)reminders.push(['阅读模考',mock.end<=now?'时间已到，查看交卷结果':'返回未交卷的练习','/ielts/mock'])
+  if(mock&&!mock.done)reminders.push(['阅读分篇',mock.end<=now?'时间已到，查看交卷结果':'返回未交卷的练习','/ielts/mock'])
   if(due.length)reminders.push(['隔日盲测',due.length+' 个词已满 24 小时，只播一遍','/ielts/dictation?drill=due'])
   if(issue)reminders.push([issue.cause,issue.count+' 道到期错题，先独立重做','/ielts/review?cause='+encodeURIComponent(issue.cause)])
   if(queue.totalDue>(issue?.count||0))reminders.push(['全部到期任务',queue.totalDue+' 项 · 错题、替换和收藏词块','/ielts/review'])
@@ -59,13 +81,24 @@ export default function TodayPage(){
   const recent=buildTestSetReports(completedCompanion()).sort((a,b)=>b.latestAt-a.latestAt)[0]
   const first=sessions[0]
   const subtitle=active?labels[active.subject]+' · '+(active.subject==='writing'?'Task ':'P')+(active.run.index+1):'阅读 / 听力 / 写作'
+  const papers=(Array.isArray(BUNDLED_PAPERS)?BUNDLED_PAPERS:[]).filter(paper=>paper?.id).slice(0,4)
   return <div className="day-view">
     <header className="day-heading"><h1>今日训练</h1><time>{new Date(now).toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</time></header>
-    <Link to="/ielts/exam" className="day-exam-cta" aria-label="完整模考：听力、阅读、写作，统一交卷">
-      <strong>完整模考</strong>
-      <small>听力 → 阅读 → 写作 · 统一交卷</small>
-      <span aria-hidden="true">→</span>
-    </Link>
+    <section className="day-papers" aria-label="离线试卷">
+      <Link to="/ielts/exam" className="day-exam-cta" data-testid="day-exam-cta" aria-label="模考：听力、阅读、写作，统一交卷">
+        <strong>模考</strong>
+        <small>听力 → 阅读 → 写作 · 统一交卷</small>
+        <span>查看全部 →</span>
+      </Link>
+      {papers.map(paper=>{
+        const label=paperLabel(paper)
+        const secondary=paperSecondaryTitle(paper,label)
+        return <div className="day-paper-row" key={paper.id}>
+          <span className="day-paper-title"><b>{label}</b>{secondary&&<small>{secondary}</small>}</span>
+          <span className="day-paper-links">{sectionsForPaper(paper).map(([section,text])=><Link key={section} to={`/ielts/exam?paper=${encodeURIComponent(paper.id)}&section=${section}`}>{text}</Link>)}</span>
+        </div>
+      })}
+    </section>
     <section className="day-banner" aria-label="伴随练习">
       <div><small>{subtitle}</small>
         <h2>{active?active.run.names[active.run.index]||'继续上次练习':'伴随模式'}</h2>

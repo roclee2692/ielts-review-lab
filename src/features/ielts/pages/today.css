@@ -4,7 +4,7 @@
 .day-heading h1{font-size:24px;letter-spacing:-.025em;font-weight:700}
 .day-view :is(small,time,p,.day-metric span,.day-recent span){font-size:13px;color:var(--sub);line-height:1.7}
 .day-banner,.day-panel,.day-recent{border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--paper) 95%,transparent);box-shadow:0 6px 24px var(--shade);min-width:0}
-.day-banner{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:24px 26px;background:linear-gradient(115deg,var(--paper),color-mix(in srgb,var(--tint) 68%,var(--paper)))}
+.day-banner{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:24px 26px;background:color-mix(in srgb,var(--paper) 94%,var(--tint))}
 .day-banner>div:first-child{flex:1 1 200px;min-width:0}
 .day-banner small,.day-panel header a{color:var(--brand);font-weight:600;font-size:13px}
 .day-banner h2{font-size:22px;letter-spacing:-.02em;line-height:1.4;font-weight:650;margin:5px 0;overflow-wrap:anywhere}
@@ -36,14 +36,30 @@
 .day-recent b{flex:1;min-width:90px}
 @media(max-width:760px){.day-grid{grid-template-columns:minmax(0,1fr)}.day-banner,.day-panel{padding:16px}.day-heading{flex-wrap:wrap}.day-view{gap:12px}}
 @media(prefers-reduced-motion:reduce){.day-view a{transition:none}.day-start:hover{transform:none}}
-/* 完整模考 primary CTA: compact but the strongest action on the page.
+/* 模考 primary CTA: compact but the strongest action on the page.
    .day-view .day-exam-cta must outrank the generic `.day-view a{color:inherit}`
    reset, which otherwise paints dark ink on the teal fill (2.07:1 in light). */
-.day-view .day-exam-cta{display:flex;align-items:center;gap:14px;padding:13px 20px;border-radius:14px;background:var(--cta);color:var(--cta-ink);box-shadow:0 6px 20px var(--shade);min-width:0;max-width:100%}
-.day-view .day-exam-cta:hover{transform:translateY(-2px);box-shadow:0 8px 26px var(--shade)}
+.day-view .day-exam-cta{display:flex;align-items:center;gap:12px;min-height:32px;padding:7px 12px;border-radius:10px;background:var(--cta);color:var(--cta-ink);min-width:0;max-width:100%}
+.day-view .day-exam-cta:hover{filter:brightness(1.05)}
 .day-view .day-exam-cta:focus-visible{color:var(--cta-ink);outline:2px solid var(--cta-ink);outline-offset:3px}
 .day-view .day-exam-cta strong{font-size:16px;font-weight:700;letter-spacing:-.01em}
 .day-view .day-exam-cta small{color:color-mix(in srgb,var(--cta-ink) 90%,transparent);font-size:12.5px;min-width:0;overflow-wrap:anywhere}
 .day-view .day-exam-cta>span:last-child{margin-left:auto;font-weight:650}
-@media(max-width:760px){.day-view .day-exam-cta{padding:12px 16px;flex-wrap:wrap;gap:8px;row-gap:2px}}
+@media(max-width:760px){.day-view .day-exam-cta{padding:8px 12px;flex-wrap:wrap;gap:6px;row-gap:2px}}
 @media(prefers-reduced-motion:reduce){.day-view .day-exam-cta:hover{transform:none}}
+/* 离线试卷: one compact block near the top — the slim 模考/查看全部 link
+   (the block's only link to /ielts/exam) heads the one-click section rows. */
+.day-papers{border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--paper) 96%,var(--tint));padding:10px 14px 4px;min-width:0}
+.day-papers .day-exam-cta{margin:0 0 4px}
+.day-paper-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-top:1px solid var(--line);min-width:0}
+.day-paper-title{display:flex;align-items:baseline;gap:8px;flex:1 1 150px;min-width:0;font-size:14px;overflow-wrap:anywhere}
+.day-paper-title b{font-weight:650}
+.day-paper-title small{color:var(--sub);font-size:12px;line-height:1.5}
+.day-paper-links{display:flex;gap:6px;flex-wrap:wrap}
+.day-view .day-paper-links a{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:6px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-weight:600;line-height:1;white-space:nowrap}
+.day-view .day-paper-links a:first-child{background:var(--cta);color:var(--cta-ink);border-color:transparent}
+.day-view .day-paper-links a:hover{background:var(--soft);color:var(--brand)}
+.day-view .day-paper-links a:first-child:hover{color:var(--cta-ink);filter:brightness(1.06)}
+.day-view .day-paper-links a:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+@media(max-width:480px){.day-papers{padding:10px 12px 4px}.day-paper-row{gap:8px;padding:8px 0}.day-paper-title{flex-basis:100%}.day-view .day-paper-links a{min-height:30px;padding:5px 10px}}
+@media(prefers-reduced-motion:reduce){.day-view .day-paper-links a{transition:none}}

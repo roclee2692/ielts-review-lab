@@ -100,12 +100,20 @@ afterEach(() => {
 })
 
 describe('exam Reading stage', () => {
-  it('renders three passage tabs and the full numbered navigation', () => {
+  it('renders three passage tabs and only the current passage numbers', () => {
     const { container } = render(<Harness />)
     expect(screen.getAllByText(/^Passage \d/)).toHaveLength(3)
-    expect(container.querySelectorAll('.rx-num')).toHaveLength(12)
+    // Only passage 1 (5 questions) numbers are in the slim footer; inactive
+    // passages stay visible as compact "Passage n · a/b" buttons.
+    expect(container.querySelectorAll('.rx-num')).toHaveLength(5)
+    expect(screen.getByText('Passage 2 · 0/3')).toBeTruthy()
+    expect(screen.getByText('Passage 3 · 0/4')).toBeTruthy()
+    expect(screen.queryByLabelText('Question 6, not answered')).toBeNull()
     expect(screen.getByText(/Answered 0\/12/)).toBeTruthy()
     expect(screen.getByText('Reading · Passage 1 of 3')).toBeTruthy()
+    fireEvent.click(screen.getByText('Passage 2 · 0/3'))
+    expect(container.querySelectorAll('.rx-num')).toHaveLength(3)
+    expect(screen.getByLabelText('Question 6, not answered')).toBeTruthy()
   })
 
   it('records gap answers and merges without dropping sibling fields', () => {
@@ -167,6 +175,7 @@ describe('exam Reading stage', () => {
   it('adds multicolor highlights from text selection and removes on click', () => {
     const { container } = render(<Harness />)
     selectRange(container, 6, 30)
+    expect(container.querySelectorAll('.rx-swatch')).toHaveLength(3)
     fireEvent.click(screen.getByLabelText('Highlight colour 1'))
     let marks = container.querySelectorAll('.rx-mark')
     expect(marks).toHaveLength(1)
@@ -215,6 +224,23 @@ describe('exam Reading stage', () => {
     expect(marks[0].style.background).toBe('rgb(253, 230, 138)')
   })
 
+  it('anchored selection note saves, renders with its snippet, and can be removed; A− floors at 16px', () => {
+    const { container } = render(<Harness />)
+    selectRange(container, 6, 30)
+    fireEvent.click(screen.getByLabelText('Add note to selection'))
+    fireEvent.change(screen.getByLabelText('Note for selection'), { target: { value: 'check this claim' } })
+    fireEvent.click(screen.getByLabelText('Save selection note'))
+    expect(screen.getByText(/check this claim/)).toBeTruthy()
+    expect(container.querySelectorAll('.rx-selnotes li')).toHaveLength(1)
+    fireEvent.click(screen.getByLabelText('Remove selection note'))
+    expect(container.querySelectorAll('.rx-selnotes li')).toHaveLength(0)
+    // A− works down to the 16px floor and never below it
+    fireEvent.click(screen.getByLabelText('Decrease font size'))
+    expect(container.querySelector('.rx').style.getPropertyValue('--rx-size')).toBe('16px')
+    fireEvent.click(screen.getByLabelText('Decrease font size'))
+    expect(container.querySelector('.rx').style.getPropertyValue('--rx-size')).toBe('16px')
+  })
+
   it('drags the divider and persists a clamped split', () => {
     const { container } = render(<Harness />)
     const divider = container.querySelector('.rx-divider')
@@ -237,7 +263,8 @@ describe('exam Reading stage', () => {
     const scrolled = []
     Element.prototype.scrollIntoView = vi.fn(function target() { scrolled.push(this.id) })
     const { container } = render(<Harness />)
-    // q6 在第二篇：导航数字跨文跳题后应定位到 rxq-q6
+    // q6 在第二篇：先点紧凑的 Passage 2 按钮切文，再点其号码跳题定位到 rxq-q6
+    fireEvent.click(screen.getByText(/^Passage 2 ·/))
     fireEvent.click(screen.getByLabelText('Question 6, not answered'))
     expect(screen.getByText('Reading · Passage 2 of 3')).toBeTruthy()
     await act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)) })
@@ -269,7 +296,9 @@ describe('exam Reading stage', () => {
 
   it('runs the full synthetic sample (3 passages × 40 questions) without leakage', () => {
     const { container } = render(<Harness exam={C14_T1_SAMPLE_EXAM} />)
-    expect(container.querySelectorAll('.rx-num')).toHaveLength(40)
+    const firstCount = C14_T1_SAMPLE_EXAM.reading.passages[0].questions.length
+    expect(container.querySelectorAll('.rx-num')).toHaveLength(firstCount)
+    expect(firstCount).toBeLessThan(40)
     expect(screen.getByText(/Answered 0\/40/)).toBeTruthy()
     expect(screen.getByText('Reading · Passage 1 of 3')).toBeTruthy()
     // 题型冒烟：TFNG 单选组、多选组、匹配组均按样卷渲染（仅当前文章的题在 DOM 中）
@@ -469,5 +498,128 @@ describe('exam Reading extended type adapters', () => {
     expect(text).not.toContain('SECRET-LEAK')
     expect(text).not.toContain('barrens')
     expect(text).not.toContain('anything')
+  })
+})
+
+// —— 原生补全组整合（builder 附加的 passage.groups）+ 兜底题干规范化 ——
+// 合成虚构内容：组内 {{1}}..{{3}} 槽位；题 4 为经典兜底，prompt 含模板标记。
+const N_EXAM = {
+  reading: {
+    totalQuestions: 4,
+    passages: [{
+      part: 1,
+      section: 'RN',
+      title: 'Synthetic **harbour** Passage',
+      passage: 'A   Synthetic alpha text about a tidal gate.\n\nB   Synthetic beta text about moored boats.',
+      groups: [{
+        id: 'syn-native',
+        type: 'completion',
+        range: [1, 3],
+        instructions: ['Complete the synthetic notes. **Choose ONE WORD ONLY**.'],
+        content: [
+          { t: 'h', text: 'Synthetic tide notes' },
+          { t: 'p', text: 'The gate opens at {{1}}.' },
+          { t: 'li', text: 'Moored boats use {{2}}' },
+          {
+            t: 'table',
+            header: 0,
+            rows: [['Width', '{{3}} metres']],
+          },
+        ],
+      }],
+      questions: [
+        { id: 'n1', number: 1, type: 'note-completion', prompt: 'Gate opens at ______', instruction: 'Complete the synthetic notes.', key: 'SECRET-N1', explanation: 'SECRET-N1X' },
+        { id: 'n2', number: 2, type: 'note-completion', prompt: 'Boats use ______', instruction: 'Complete the synthetic notes.', key: 'SECRET-N2', explanation: 'SECRET-N2X' },
+        { id: 'n3', number: 3, type: 'note-completion', prompt: 'Width ______', instruction: 'Complete the synthetic notes.', key: 'SECRET-N3', explanation: 'SECRET-N3X' },
+        { id: 'n4', number: 4, type: 'gap', prompt: 'Fallback **stem** {______} links to {(1)} || end', instruction: 'ONE WORD ONLY', key: 'SECRET-N4', explanation: 'SECRET-N4X' },
+      ],
+    }],
+  },
+}
+
+function NHarness({ initialData = {}, paused = false }) {
+  const [state, setState] = useState(initialData)
+  const patch = (partial) => setState((s) => ({ ...s, ...partial }))
+  return (
+    <div style={{ height: 600 }}>
+      <Reading exam={N_EXAM} data={state} patch={patch} paused={paused} />
+    </div>
+  )
+}
+
+describe('exam Reading native completion integration', () => {
+  it('renders the native group once with inline blanks and no duplicated stems', () => {
+    const { container } = render(<NHarness />)
+    expect(container.querySelectorAll('.nc')).toHaveLength(1)
+    const nc = container.querySelector('.nc')
+    for (let n = 1; n <= 3; n += 1) {
+      const input = screen.getByLabelText('Answer ' + n)
+      expect(nc.contains(input)).toBe(true)
+      expect(screen.getAllByLabelText('Answer ' + n)).toHaveLength(1)
+    }
+    // 组说明只出现一次；被跳过的题不重复题干控件，但 anchors 仍在
+    expect(container.textContent.split('Complete the synthetic notes.').length - 1).toBe(1)
+    expect(container.querySelector('#rxq-n2')).toBeTruthy()
+    expect(container.querySelector('#rxq-n3')).toBeTruthy()
+    expect(within(container.querySelector('#rxq-n2')).queryByLabelText('Answer 2')).toBeNull()
+    expect(container.querySelector('.nc-table td').textContent).toContain('Width')
+    const text = container.textContent
+    expect(text).not.toContain('{{')
+    expect(text).not.toContain('**')
+    expect(text).not.toContain('SECRET-N')
+  })
+
+  it('answers, flags and notes work inline inside the native group', () => {
+    render(<NHarness />)
+    fireEvent.change(screen.getByLabelText('Answer 2'), { target: { value: 'ropes' } })
+    expect(screen.getByText(/Answered 1\/4/)).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Flag question 2'))
+    expect(screen.getByLabelText('Flag question 2').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText(/Flagged 1/)).toBeTruthy()
+    fireEvent.click(screen.getAllByText('Notes')[2])
+    fireEvent.change(screen.getByLabelText('Note for question 3'), { target: { value: 'check width unit' } })
+    expect(screen.getByLabelText('Note for question 3').value).toBe('check width unit')
+  })
+
+  it('jumps from the footer number straight to the inline blank', async () => {
+    const scrolled = []
+    Element.prototype.scrollIntoView = vi.fn(function target() { scrolled.push(this) })
+    render(<NHarness />)
+    fireEvent.click(screen.getByLabelText('Question 2, not answered'))
+    expect(scrolled).toHaveLength(1)
+    expect(scrolled[0].getAttribute('data-qid')).toBe('n2')
+    expect(scrolled[0].className).toContain('nc-blank')
+  })
+
+  it('normalises fallback stems: braces, pipes and asterisks never reach the UI', () => {
+    const { container } = render(<NHarness />)
+    const block = container.querySelector('#rxq-n4')
+    const text = block.textContent
+    expect(text).not.toContain('{')
+    expect(text).not.toContain('**')
+    expect(text).not.toContain('||')
+    expect(text).toContain('______')
+    expect(text).toContain('(1)')
+    expect(within(block).getByText('stem').tagName).toBe('STRONG')
+    // 经典兜底仍是题干 + 单个控件（不把模板槽位变成第二个输入）
+    expect(within(block).getAllByLabelText('Answer 4')).toHaveLength(1)
+    expect(block.textContent).not.toContain('SECRET-N4')
+  })
+
+  it('disables native blanks while paused and keeps zoom on the stage size', () => {
+    const { container } = render(<NHarness />)
+    fireEvent.click(screen.getByLabelText('Increase font size'))
+    expect(container.querySelector('.rx').style.getPropertyValue('--rx-size')).toBe('18px')
+    const pausedRender = render(<NHarness paused />)
+    expect(pausedRender.container.querySelector('.nc').querySelectorAll('input:disabled')).toHaveLength(3)
+  })
+
+  it('keeps a single compact footer with the passage selector and numbers', () => {
+    const { container } = render(<NHarness />)
+    const footers = container.querySelectorAll('.rx-nav')
+    expect(footers).toHaveLength(1)
+    expect(within(footers[0]).getByText(/^Passage 1 ·/)).toBeTruthy()
+    expect(footers[0].querySelectorAll('.rx-num')).toHaveLength(4)
+    expect(within(footers[0]).getByText(/Answered 0\/4/)).toBeTruthy()
   })
 })

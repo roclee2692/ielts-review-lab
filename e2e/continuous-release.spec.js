@@ -219,10 +219,14 @@ test.describe('continuous-release · 整卷模考真实流程', () => {
 
     await enterViaHomeCta(page)
 
-    // 快速体验卷卡片：同一份原创样卷的精简时长版本，录音 7 分 49 秒。
-    const quickCard = page.getByTestId('fex-card-quick')
-    await expect(quickCard).toContainText('7 分 49 秒')
-    await expect(quickCard.getByTestId('fex-start-quick')).toBeEnabled()
+    // 紧凑版式（1.0.2）：旧 fex-card-quick 卡片与「7 分 49 秒」时长文案已移除
+    //（产品单测断言 fex-card-quick 不存在），快速入口改为试卷行内「快速体验」按钮；
+    // 入口等价性由标题 + 按钮可见可点 + 免责声明核对，下游仍走同一快速卷全流程。
+    await expect(page.getByRole('heading', { name: '选择试卷' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /完整模考/ })).toBeVisible()
+    await expect(page.getByTestId('fex-start-quick')).toBeVisible()
+    await expect(page.getByTestId('fex-start-quick')).toBeEnabled()
+    await expect(page.getByRole('button', { name: '快速体验' })).toBeVisible()
     await page.getByTestId('fex-disclaimer').waitFor({ state: 'visible' })
     await expect(page.getByTestId('fex-disclaimer')).toContainText('原创合成')
 
@@ -358,11 +362,13 @@ test.describe('continuous-release · 整卷模考真实流程', () => {
     await expect(page.getByRole('heading', { name: '模考成绩' })).toBeVisible()
     const expectedListeningText = `${EXPECTED_LISTENING.correct}/${EXPECTED_LISTENING.total}`
     const expectedReadingText = `${EXPECTED_READING.correct}/${EXPECTED_READING.total}`
-    await expect(scorecard(page, '听力')).toHaveText(`听力${expectedListeningText}`)
-    await expect(scorecard(page, '阅读')).toHaveText(`阅读${expectedReadingText}`)
+    // 紧凑成绩卡（1.0.2）：卡面文案变为「听力x/40估分 …用时 …逐题精读」，整卡精确文本断言
+    // 改为包含分数子串（同一分数值、同 denom，仍由本地 scoreSection/writingEvidence 预期把关）。
+    await expect(scorecard(page, '听力')).toContainText(`听力${expectedListeningText}`)
+    await expect(scorecard(page, '阅读')).toContainText(`阅读${expectedReadingText}`)
     for (const evidence of EXPECTED_WRITING) {
       await expect(scorecard(page, `写作 Task ${evidence.taskNumber}`))
-        .toHaveText(`写作 Task ${evidence.taskNumber}${evidence.words}/${evidence.minWords} 词`)
+        .toContainText(`写作 Task ${evidence.taskNumber}${evidence.words}/${evidence.minWords} 词`)
       await expect(scorecard(page, `写作 Task ${evidence.taskNumber}`).locator('[data-met="true"]')).toBeVisible()
     }
     expect(await resultsRoot(page).count()).toBe(1)
@@ -389,11 +395,15 @@ test.describe('continuous-release · 整卷模考真实流程', () => {
     await bootstrapStorage(page, { 'lab-appearance': 'dark' })
     await openHome(page)
 
-    // 完整学术卷卡片：完整时长（听力 30 + 阅读 60 + 写作 60 分钟）。
-    const fullCard = page.getByTestId('fex-card-full')
-    await expect(fullCard).toContainText('完整学术卷')
-    await expect(fullCard).toContainText('约 2 小时 30 分')
-    await expect(fullCard.getByTestId('fex-start-full')).toBeEnabled()
+    // 紧凑版式（1.0.2）：旧 fex-card-full 卡片与「完整学术卷 / 约 2 小时 30 分」文案已移除
+    //（产品单测断言 fex-card-full 不存在），完整入口为试卷行内「整套开考」按钮
+    //（fex-start-full 为别名 span，包 fex-start-long 本体）；入口等价性由标题 + 按钮核对，
+    // 下游仍走完整卷（长音频源由下方 full/part1.m4a 断言把关）。
+    await expect(page.getByRole('heading', { name: '选择试卷' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /完整模考/ })).toBeVisible()
+    await expect(page.getByTestId('fex-start-full')).toBeVisible()
+    await expect(page.getByTestId('fex-start-full')).toBeEnabled()
+    await expect(page.getByRole('button', { name: '整套开考' })).toBeVisible()
     await expect(page.getByTestId('fex-disclaimer')).toContainText('原创合成')
 
     // 暗色主题 + 桌面宽度无横向溢出（完整入口基本版式检查）。
@@ -512,8 +522,9 @@ test.describe('continuous-release · 整卷模考真实流程', () => {
     await expect(resultsRoot(page)).toBeVisible({ timeout: 20_000 })
     // 2h05m 越过阅读期限与其后顺延 60 分钟的写作期限 → 三段全部按旧期限标记为到时自动交卷。
     await expect(page.locator('.exam-results-sub')).toContainText('听力、阅读、写作到时自动交卷')
-    await expect(scorecard(page, '阅读')).toHaveText('阅读0/40')
-    await expect(scorecard(page, '听力')).toHaveText('听力0/40')
+    // 紧凑成绩卡含「估分/用时/逐题精读」后缀，精确文本改为包含分数（见快速卷同一适配）。
+    await expect(scorecard(page, '阅读')).toContainText('阅读0/40')
+    await expect(scorecard(page, '听力')).toContainText('听力0/40')
   })
 
   test('375px 窄屏：整卷首页与考试会话暗/亮主题均无横向溢出', async ({ page }) => {

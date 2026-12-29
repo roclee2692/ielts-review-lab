@@ -1,6 +1,7 @@
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,6 +26,102 @@ const fixtureExam = {
       { part: 3, title: 'Fixture Part 3', questions: [q('f5', 5, 'gap', { prompt: 'Word: ______' })] },
       { part: 4, title: 'Fixture Part 4', questions: [q('f6', 6, 'gap', { prompt: 'Last: ______' })] },
     ],
+  },
+}
+
+// 40 题夹具：每 Part 10 道连续编号题，覆盖底部导航展开与进度。
+const tenPerPartExam = {
+  isSyntheticSample: true,
+  listening: {
+    parts: [1, 2, 3, 4].map((part) => ({
+      part,
+      title: `Synthetic Part ${part}`,
+      questions: Array.from({ length: 10 }, (_, i) => {
+        const n = (part - 1) * 10 + i + 1
+        return q(`t${n}`, n, 'gap', { prompt: `Synthetic prompt ${n}: ______` })
+      }),
+    })),
+  },
+}
+
+// 合成地图题夹具：安全内联图 + 仅字母选项的连续 matching 段，绝不使用真实试卷题面。
+const MAP_FIGURE = 'data:image/png;base64,AAAA'
+const MAP_OPTIONS = ['A. A', 'B. B', 'C. C', 'D. D', 'E. E', 'F. F', 'G. G', 'H. H']
+const syntheticMapExam = {
+  isSyntheticSample: true,
+  listening: {
+    parts: [
+      {
+        part: 1,
+        title: 'Synthetic Warm-up Part',
+        questions: [q('warm1', 1, 'gap', { prompt: 'Warm-up: ______', instruction: 'Complete the warm-up.' })],
+      },
+      {
+        part: 2,
+        title: 'Synthetic Map Part',
+        questions: [
+          ...Array.from({ length: 6 }, (_, i) =>
+            q(`map${11 + i}`, 11 + i, 'matching', {
+              prompt: `Synthetic stop ${i + 1}`,
+              instruction: 'Label the synthetic plan.',
+              options: [...MAP_OPTIONS],
+              ...(i === 0 ? { figureUrl: MAP_FIGURE, figureLabel: 'Synthetic site plan' } : {}),
+              key: i === 0 ? 'D' : 'H',
+              reasonZh: 'HIDDEN_REASON_Z',
+              quote: 'HIDDEN_QUOTE_Z',
+              trapZh: 'HIDDEN_TRAP_Z',
+            }),
+          ),
+          q('map21', 21, 'mcq', {
+            prompt: 'Synthetic follow-up',
+            instruction: 'Choose one synthetic follow-up.',
+            options: ['A. alpha', 'B. beta'],
+            key: 'B',
+          }),
+        ],
+      },
+    ],
+  },
+}
+
+const legacyGuardExam = {
+  isSyntheticSample: true,
+  listening: {
+    parts: [{
+      part: 1,
+      title: 'Synthetic Legacy Guard Part',
+      questions: [
+        q('guard1', 1, 'gap', { prompt: 'Before: ______', instruction: 'Complete the warm-up.' }),
+        q('guard2', 2, 'matching', {
+          prompt: 'Unsafe stop 1',
+          instruction: 'Label the unsafe plan.',
+          options: [...MAP_OPTIONS],
+          figureUrl: 'https://example.invalid/plan.png',
+        }),
+        q('guard3', 3, 'matching', {
+          prompt: 'Unsafe stop 2',
+          instruction: 'Label the unsafe plan.',
+          options: [...MAP_OPTIONS],
+        }),
+        q('guard4', 4, 'matching', {
+          prompt: 'Descriptive stop 1',
+          instruction: 'Match the descriptive list.',
+          options: ['A. alpha', 'B. beta', 'C. gamma'],
+          figureUrl: MAP_FIGURE,
+        }),
+        q('guard5', 5, 'matching', {
+          prompt: 'Descriptive stop 2',
+          instruction: 'Match the descriptive list.',
+          options: ['A. alpha', 'B. beta', 'C. gamma'],
+        }),
+        q('guard6', 6, 'mcq', {
+          prompt: 'Bare mcq',
+          instruction: 'Choose one bare.',
+          options: [...MAP_OPTIONS],
+          figureUrl: MAP_FIGURE,
+        }),
+      ],
+    }],
   },
 }
 
@@ -116,6 +213,132 @@ describe('Listening stage', () => {
     expect(mainAudio().getAttribute('src')).toContain('part1.m4a')
   })
 
+  test('bottom question nav sits in the footer, expands ten consecutive numbers for the current part only', () => {
+    const patch = makePatch()
+    render(<Listening exam={tenPerPartExam} strict data={{}} patch={patch} />)
+    const root = document.querySelector('.cxl-root')
+    const nav = screen.getByRole('navigation', { name: 'Listening parts' })
+    const footer = nav.closest('footer.cxl-footer')
+    const part = root.querySelector('.cxl-part')
+    expect(footer).toBeTruthy()
+    expect(root.lastElementChild).toBe(footer)
+    expect([...root.children].indexOf(footer)).toBeGreaterThan([...root.children].indexOf(part))
+
+    let parts = [...nav.querySelectorAll('.cxl-nav-part')]
+    expect(parts).toHaveLength(4)
+    expect(parts[0].textContent).toContain('Part 1')
+    expect(parts[0].textContent).toContain('0/10')
+    expect(parts[1].textContent).toContain('Part 2')
+    expect(parts[1].textContent).toContain('0/10')
+    expect(parts[0].getAttribute('aria-current')).toBe('true')
+    expect([...nav.querySelectorAll('.cxl-nav-nums .cxl-nav-num')].map((b) => b.textContent))
+      .toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
+
+    fireEvent.click(parts[1])
+    parts = [...nav.querySelectorAll('.cxl-nav-part')]
+    expect(parts[1].getAttribute('aria-current')).toBe('true')
+    expect(parts[0].getAttribute('aria-current')).toBeNull()
+    expect([...nav.querySelectorAll('.cxl-nav-nums .cxl-nav-num')].map((b) => b.textContent))
+      .toEqual(['11', '12', '13', '14', '15', '16', '17', '18', '19', '20'])
+    expect(screen.getByRole('button', { name: /^Question 11,/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Question 1,/ })).toBeNull()
+  })
+
+  test('question nav reflects focus, answered and flag states without correctness and updates progress', () => {
+    const patch = makePatch()
+    render(<Listening exam={tenPerPartExam} strict data={{}} patch={patch} />)
+    const nav = screen.getByRole('navigation', { name: 'Listening parts' })
+    const q1 = screen.getByRole('button', { name: /^Question 1,/ })
+    const q2 = screen.getByRole('button', { name: /^Question 2,/ })
+    expect(q1.getAttribute('aria-label')).toBe('Question 1, not answered')
+    expect(q1.className).not.toMatch(/correct|right|wrong/i)
+
+    fireEvent.change(screen.getByLabelText('Answer for question 1'), { target: { value: 'alpha' } })
+    expect(q1.className).toContain('is-answered')
+    expect(q1.getAttribute('aria-label')).toBe('Question 1, answered')
+    fireEvent.click(screen.getByLabelText('Flag question 1'))
+    expect(q1.className).toContain('is-flagged')
+    expect(q1.getAttribute('aria-label')).toBe('Question 1, answered, flagged')
+    expect(nav.querySelector('.cxl-nav-part.is-active').textContent).toContain('1/10')
+
+    fireEvent.focus(screen.getByLabelText('Answer for question 2'))
+    expect(q2.className).toContain('is-current')
+    expect(q2.getAttribute('aria-current')).toBe('true')
+    expect(q2.getAttribute('aria-label')).toBe('Question 2, not answered')
+    expect(nav.textContent).not.toMatch(/correct|incorrect|right|wrong/i)
+  })
+
+  test('question nav jumps within the scroll area and focuses radio/blank without selecting or playback side effects', () => {
+    const patch = makePatch()
+    render(<Listening exam={fixtureExam} strict data={{}} patch={patch} />)
+    const scrollSpy = vi.fn()
+    const originalScroll = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollSpy
+    try {
+      const calls = playStub.mock.calls.length
+      const src = mainAudio().getAttribute('src')
+
+      fireEvent.click(screen.getByRole('button', { name: /^Question 2,/ }))
+      const radio = screen.getByLabelText('A. one')
+      expect(document.activeElement).toBe(radio)
+      expect(radio.checked).toBe(false)
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'center' })
+      expect(patch.mock.calls.some((c) => c[0].answers?.f2 != null)).toBe(false)
+
+      scrollSpy.mockClear()
+      fireEvent.click(screen.getByRole('button', { name: /^Question 1,/ }))
+      const blank = screen.getByLabelText('Answer for question 1')
+      expect(document.activeElement).toBe(blank)
+      expect(blank.value).toBe('')
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'center' })
+      expect(playStub.mock.calls.length).toBe(calls)
+      expect(mainAudio().getAttribute('src')).toBe(src)
+    } finally {
+      if (originalScroll === undefined) delete Element.prototype.scrollIntoView
+      else Element.prototype.scrollIntoView = originalScroll
+    }
+  })
+
+  test('question nav focuses a native completion select without changing its selection', () => {
+    const patch = makePatch()
+    const selectExam = {
+      isSyntheticSample: true,
+      listening: {
+        parts: [{
+          part: 1,
+          title: 'Synthetic Select Part',
+          groups: [{
+            id: 'synthetic-select-group',
+            type: 'completion',
+            range: [1, 2],
+            instructions: 'Choose synthetic options.',
+            options: ['A. alpha', 'B. beta'],
+            content: [{ t: 'p', text: 'Pick {{1}} and {{2}}.' }],
+          }],
+          questions: [q('sel1', 1, 'gap'), q('sel2', 2, 'gap')],
+        }],
+      },
+    }
+    const scrollSpy = vi.fn()
+    const originalScroll = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollSpy
+    try {
+      render(<Listening exam={selectExam} strict data={{}} patch={patch} />)
+      const calls = playStub.mock.calls.length
+      fireEvent.click(screen.getByRole('button', { name: /^Question 2,/ }))
+      const select = screen.getByLabelText('Answer 2')
+      expect(select.tagName).toBe('SELECT')
+      expect(document.activeElement).toBe(select)
+      expect(select.value).toBe('')
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'center' })
+      expect(patch.mock.calls.every((c) => Object.keys(c[0].answers ?? {}).length === 0)).toBe(true)
+      expect(playStub.mock.calls.length).toBe(calls)
+    } finally {
+      if (originalScroll === undefined) delete Element.prototype.scrollIntoView
+      else Element.prototype.scrollIntoView = originalScroll
+    }
+  })
+
   test('mcq stores a letter; mcq-multi stores sorted letters; matching stores letter', () => {
     const patch = makePatch()
     render(<Listening exam={fixtureExam} strict data={{}} patch={patch} />)
@@ -132,17 +355,43 @@ describe('Listening stage', () => {
     expect(patch.mock.calls.map((c) => c[0]).some((a) => a.answers?.f4 === 'A,C')).toBe(true)
   })
 
-  test('strict mode hides replay/seek; free mode exposes them', () => {
+  test('strict mode hides replay/seek; free mode exposes them via one compact play-part select', () => {
     const patch = makePatch()
     const { unmount } = render(<Listening exam={fixtureExam} strict data={{}} patch={patch} />)
     expect(screen.queryByRole('slider', { name: /seek/i })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Replay part' })).toBeNull()
+    expect(screen.queryByLabelText('Play part')).toBeNull()
     unmount()
 
     render(<Listening exam={fixtureExam} strict={false} data={{}} patch={patch} />)
     expect(screen.getByRole('slider', { name: /seek/i })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Replay part' })).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: /^Play Part/ })).toHaveLength(4)
+    expect(screen.getByRole('button', { name: 'Back to 0:00' })).toBeTruthy()
+    // No four large duplicate Play buttons: one small select instead.
+    expect(screen.queryAllByRole('button', { name: /^Play Part/ })).toHaveLength(0)
+    const sel = screen.getByLabelText('Play part')
+    expect([...sel.querySelectorAll('option')].filter((o) => o.value !== '')).toHaveLength(4)
+    fireEvent.change(sel, { target: { value: '3' } })
+    expect(mainAudio().getAttribute('src')).toContain('part3.m4a')
+  })
+
+  test('part heading de-duplicates "Part 1 · Part 1" titles and suppresses a bare Part label', () => {
+    const patch = makePatch()
+    const dupExam = {
+      isSyntheticSample: true,
+      listening: {
+        parts: [
+          { part: 1, title: 'Part 1 · Part 1 · Fixture topic', questions: [q('d1', 1, 'gap', { prompt: 'X: ______' })] },
+          { part: 2, title: 'Part 2', questions: [q('d2', 2, 'gap', { prompt: 'Y: ______' })] },
+        ],
+      },
+    }
+    render(<Listening exam={dupExam} strict data={{}} patch={patch} />)
+    expect(screen.getByText('Fixture topic')).toBeTruthy()
+    expect(screen.queryByText(/Part 1 · Part 1/)).toBeNull()
+    fireEvent.click(screen.getByText('Part 2'))
+    expect(document.querySelector('.cxl-part-title')).toBeNull()
+    expect(screen.getByLabelText('Answer for question 2')).toBeTruthy()
   })
 
   test('strict mode never shows is-cue highlight; free mode highlights the current cue', () => {
@@ -316,6 +565,305 @@ describe('Listening stage', () => {
     expect(screen.getByTitle('Audio playing here').closest('button').textContent).toContain('Part 1')
     const navPatch = patch.mock.calls.map((c) => c[0]).find((a) => a.index === 3)
     expect(navPatch).toBeTruthy()
+  })
+
+  test('preview/holdAudio loads the first part without playing; one explicit start click plays', () => {
+    const patch = makePatch()
+    render(<Listening exam={fixtureExam} strict={false} preview data={{}} patch={patch} />)
+    expect(playStub).not.toHaveBeenCalled()
+    expect(mainAudio().getAttribute('src')).toContain('part1.m4a')
+    expect(screen.getAllByRole('button', { name: '开始听力' })).toHaveLength(1)
+    expect(screen.queryAllByRole('button', { name: /^Play Part/ })).toHaveLength(0)
+
+    // 音频未播前可浏览/作答，播放仍不启动、主音频仍定位首段。
+    fireEvent.click(screen.getByText('Part 2'))
+    expect(screen.getByText('Fixture Part 2')).toBeTruthy()
+    expect(playStub).not.toHaveBeenCalled()
+    expect(mainAudio().getAttribute('src')).toContain('part1.m4a')
+    fireEvent.click(screen.getByLabelText('C'))
+    expect(patch.mock.calls.map((c) => c[0]).some((a) => a.answers?.f3 === 'C')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '开始听力' }))
+    expect(playStub).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '开始听力' })).toBeNull()
+    expect(mainAudio().getAttribute('src')).toContain('part1.m4a')
+  })
+
+  test('holdAudio alias also holds playback until the explicit start click', () => {
+    const patch = makePatch()
+    render(<Listening exam={fixtureExam} strict={false} holdAudio data={{}} patch={patch} />)
+    expect(playStub).not.toHaveBeenCalled()
+    expect(mainAudio().getAttribute('src')).toContain('part1.m4a')
+    fireEvent.click(screen.getByRole('button', { name: '开始听力' }))
+    expect(playStub).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '开始听力' })).toBeNull()
+  })
+
+  test('completion group renders once through NativeCompletion and omits legacy per-question fields', () => {
+    const patch = makePatch()
+    const groupedExam = {
+      isSyntheticSample: true,
+      listening: {
+        parts: [
+          {
+            part: 1,
+            title: 'Grouped Part 1',
+            groups: [{
+              id: 'synthetic-group-1',
+              type: 'completion',
+              range: [1, 2],
+              instructions: 'Complete the synthetic table.',
+              content: [
+                { t: 'table', header: 1, rows: [['Field', 'Value'], ['Name', '{{1}}'], ['City', '{{2}}']] },
+              ],
+            }],
+            questions: [
+              q('g1', 1, 'gap', { prompt: 'Legacy synthetic one ______', key: 'secretone' }),
+              q('g2', 2, 'gap', { prompt: 'Legacy synthetic two ______', key: 'secrettwo' }),
+            ],
+          },
+          { part: 2, title: 'Grouped Part 2', questions: [q('g3', 3, 'gap', { prompt: 'Solo synthetic: ______' })] },
+        ],
+      },
+    }
+    render(<Listening exam={groupedExam} strict data={{}} patch={patch} />)
+    expect(document.querySelectorAll('.nc')).toHaveLength(1)
+    expect(document.querySelector('[data-group-id="synthetic-group-1"]')).toBeTruthy()
+    expect(screen.queryByText(/Legacy synthetic one/)).toBeNull()
+    expect(screen.queryByText(/Legacy synthetic two/)).toBeNull()
+    expect(screen.queryByLabelText('Answer for question 1')).toBeNull()
+    expect(document.body.textContent).not.toContain('secretone')
+    expect(document.body.textContent).not.toContain('secrettwo')
+
+    fireEvent.change(screen.getByLabelText('Answer 1'), { target: { value: 'alpha' } })
+    expect(patch.mock.calls.map((c) => c[0]).some((a) => a.answers?.g1 === 'alpha')).toBe(true)
+    fireEvent.change(screen.getByLabelText('Answer 2'), { target: { value: 'beta' } })
+    expect(patch.mock.calls.map((c) => c[0]).some((a) => a.answers?.g2 === 'beta')).toBe(true)
+    fireEvent.click(screen.getByLabelText('Flag question 2'))
+    expect(patch.mock.calls.map((c) => c[0]).some((a) => a.flags?.g2 === true)).toBe(true)
+
+    fireEvent.click(screen.getByText('Part 2'))
+    expect(screen.queryByLabelText('Answer 1')).toBeNull()
+    expect(screen.getByLabelText('Answer for question 3')).toBeTruthy()
+  })
+
+  test('legacy prompt/instruction/options clean markdown, braces, pipes and number references without spoilers', () => {
+    const patch = makePatch()
+    const messyExam = {
+      isSyntheticSample: true,
+      listening: {
+        parts: [{
+          part: 1,
+          title: 'Messy Part 1',
+          questions: [
+            q('m1', 1, 'gap', {
+              instruction: '**Choose** one | synthetic instruction',
+              prompt: '**Bold** synthetic *note* {(2)} | route: {______} || end',
+              key: 'secretword',
+            }),
+            q('m2', 2, 'mcq', {
+              prompt: 'Pick {(1)} synthetic',
+              options: ['**A. alpha choice**', 'B. synthetic | choice'],
+              key: 'B',
+            }),
+          ],
+        }],
+      },
+    }
+    render(<Listening exam={messyExam} strict data={{}} patch={patch} />)
+    const li1 = screen.getByLabelText('Answer for question 1').closest('li')
+    const text1 = li1.textContent
+    expect(text1).toContain('Bold')
+    expect(text1).toContain('note')
+    expect(text1).toContain('Choose')
+    expect(text1).toContain('synthetic instruction')
+    expect(text1).toContain('(2)')
+    expect(text1).toContain('route:')
+    expect(text1).toContain('end')
+    expect(text1).not.toContain('*')
+    expect(text1).not.toContain('{')
+    expect(text1).not.toContain('}')
+    expect(text1).not.toContain('|')
+    expect(text1).not.toContain('______')
+    expect([...li1.querySelectorAll('strong')].map((n) => n.textContent)).toContain('Bold')
+    expect([...li1.querySelectorAll('em')].map((n) => n.textContent)).toContain('note')
+    expect(document.body.textContent).not.toContain('secretword')
+    expect(screen.getAllByLabelText('Answer for question 1')).toHaveLength(1)
+
+    fireEvent.change(screen.getByLabelText('Answer for question 1'), { target: { value: 'alpha' } })
+    expect(patch.mock.calls.map((c) => c[0]).some((a) => a.answers?.m1 === 'alpha')).toBe(true)
+    fireEvent.click(screen.getByLabelText('A. alpha choice'))
+    expect(patch.mock.calls.map((c) => c[0]).some((a) => a.answers?.m2 === 'A')).toBe(true)
+    expect(screen.getByText(/Pick/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('{(1)}')
+  })
+
+  test('repeated instruction and figure show once per part while every control remains', () => {
+    const patch = makePatch()
+    const fig = 'data:image/png;base64,AAAA'
+    const exam = {
+      isSyntheticSample: true,
+      listening: {
+        parts: [{
+          part: 1,
+          title: 'Repeated Part 1',
+          questions: [1, 2, 3].map((n) => q(`r${n}`, n, 'gap', {
+            instruction: 'Same synthetic instruction',
+            prompt: `Synthetic ${n}: ______`,
+            figureUrl: fig,
+          })),
+        }],
+      },
+    }
+    render(<Listening exam={exam} strict data={{}} patch={patch} />)
+    expect(screen.getAllByText('Same synthetic instruction')).toHaveLength(1)
+    expect(document.querySelectorAll('.cxl-figure img')).toHaveLength(1)
+    for (let n = 1; n <= 3; n += 1) {
+      expect(screen.getByLabelText(`Answer for question ${n}`)).toBeTruthy()
+      expect(screen.getByLabelText(`Flag question ${n}`)).toBeTruthy()
+    }
+    fireEvent.change(screen.getByLabelText('Answer for question 3'), { target: { value: 'gamma' } })
+    expect(patch.mock.calls.map((c) => c[0]).some((a) => a.answers?.r3 === 'gamma')).toBe(true)
+  })
+
+  test('groups a safe figure+matching run into one map with shared letter headings and one row per question', () => {
+    const patch = makePatch()
+    render(<Listening exam={syntheticMapExam} strict data={{}} patch={patch} />)
+    fireEvent.click(screen.getByText('Part 2'))
+
+    const group = document.querySelector('.cxl-map-group')
+    expect(group).toBeTruthy()
+    expect(document.querySelectorAll('.cxl-map-group')).toHaveLength(1)
+
+    const grid = group.querySelector('.cxl-map-grid')
+    const figure = grid.querySelector('.cxl-figure[role="img"]')
+    const table = grid.querySelector('table')
+    expect(figure).toBeTruthy()
+    expect(table).toBeTruthy()
+    expect(figure.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(group.querySelectorAll('.cxl-figure')).toHaveLength(1)
+    expect(figure.getAttribute('aria-label')).toBe('Synthetic site plan')
+    expect(figure.querySelector('img').getAttribute('src')).toBe(MAP_FIGURE)
+
+    expect([...table.querySelectorAll('thead th')].map((th) => th.textContent.trim()))
+      .toEqual(['Question', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])
+    expect(table.querySelectorAll('thead')).toHaveLength(1)
+
+    const rows = [...table.querySelectorAll('tbody .cxl-question[data-qid]')]
+    expect(rows).toHaveLength(6)
+    expect(rows.map((row) => row.getAttribute('data-qid')))
+      .toEqual(Array.from({ length: 6 }, (_, i) => `map${11 + i}`))
+    expect(rows.map((row) => row.querySelector('.cxl-q-num').textContent))
+      .toEqual(['11', '12', '13', '14', '15', '16'])
+    expect(rows.map((row) => row.querySelector('th[scope="row"]').textContent))
+      .toEqual(Array.from({ length: 6 }, (_, i) => expect.stringContaining(`Synthetic stop ${i + 1}`)))
+
+    for (let i = 0; i < 6; i += 1) {
+      const n = 11 + i
+      const row = rows[i]
+      const labels = [...row.querySelectorAll('label')]
+      expect(labels).toHaveLength(8)
+      labels.forEach((label, optionIndex) => {
+        const input = label.querySelector('input[type="radio"]')
+        expect(input).toBeTruthy()
+        expect(input.value).toBe(String.fromCharCode(65 + optionIndex))
+        expect(input.getAttribute('aria-label')).toBe(`Question ${n}, option ${String.fromCharCode(65 + optionIndex)}`)
+        expect(input.checked).toBe(false)
+      })
+      expect(screen.getByLabelText(`Flag question ${n}`).closest('.cxl-question[data-qid]')).toBe(row)
+    }
+
+    expect(screen.getAllByText('Label the synthetic plan.')).toHaveLength(1)
+    expect(screen.getByLabelText('A. alpha')).toBeTruthy()
+    expect(group.querySelectorAll('[data-key]')).toHaveLength(0)
+    expect(document.body.textContent).not.toMatch(/HIDDEN_/)
+    expect(document.body.textContent).not.toMatch(/\b(correct|incorrect|wrong|right)\b/i)
+  })
+
+  test('map table answers by ordinary labels and keyboard, keeps footer navigation without playback side effects', async () => {
+    const user = userEvent.setup()
+    const patch = makePatch()
+    render(<Listening exam={syntheticMapExam} strict data={{}} patch={patch} />)
+    fireEvent.click(screen.getByText('Part 2'))
+
+    const row11 = document.querySelector('.cxl-question[data-qid="map11"]')
+    const radioC = screen.getByLabelText('Question 11, option C')
+    expect(radioC.closest('label')).toBeTruthy()
+    await user.click(radioC)
+    expect(radioC.checked).toBe(true)
+    expect(patch.mock.calls.some((call) => call[0].answers?.map11 === 'C')).toBe(true)
+    expect(row11.querySelectorAll('input[type="radio"]:checked')).toHaveLength(1)
+
+    const radioB = screen.getByLabelText('Question 12, option B')
+    act(() => radioB.focus())
+    await user.keyboard(' ')
+    expect(radioB.checked).toBe(true)
+    expect(patch.mock.calls.some((call) => call[0].answers?.map12 === 'B')).toBe(true)
+
+    const root = document.querySelector('.cxl-root')
+    const footer = root.querySelector('footer.cxl-footer')
+    expect(root.lastElementChild).toBe(footer)
+    expect(footer.contains(screen.getByRole('navigation', { name: 'Listening parts' }))).toBe(true)
+
+    const calls = playStub.mock.calls.length
+    const src = mainAudio().getAttribute('src')
+    fireEvent.click(screen.getByRole('button', { name: /^Question 16,/ }))
+    const radio16 = screen.getByLabelText('Question 16, option A')
+    expect(document.activeElement).toBe(radio16)
+    expect(patch.mock.calls.some((call) => call[0].answers?.map16 != null)).toBe(false)
+    expect(playStub.mock.calls.length).toBe(calls)
+    expect(mainAudio().getAttribute('src')).toBe(src)
+
+    fireEvent.click(screen.getByLabelText('Flag question 11'))
+    expect(patch.mock.calls.some((call) => call[0].flags?.map11 === true)).toBe(true)
+    expect(document.body.textContent).not.toMatch(/HIDDEN_/)
+  })
+
+  test('does not group unsafe figures, descriptive choices or non-matching types and preserves legacy flows', () => {
+    const patch = makePatch()
+    render(<Listening exam={legacyGuardExam} strict data={{}} patch={patch} />)
+
+    expect(document.querySelector('.cxl-map-group')).toBeNull()
+    expect(document.querySelectorAll('.cxl-figure[role="img"]')).toHaveLength(1)
+    expect(document.querySelector('img[src^="https://example.invalid"]')).toBeNull()
+    expect(document.querySelector('.cxl-map-table')).toBeNull()
+    expect(document.querySelectorAll('.cxl-q-body').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Label the unsafe plan.')).toHaveLength(1)
+    expect(screen.getAllByText('Match the descriptive list.')).toHaveLength(1)
+
+    const input = screen.getByLabelText('Answer for question 1')
+    fireEvent.change(input, { target: { value: 'synthetic-before' } })
+    expect(patch.mock.calls.some((call) => call[0].answers?.guard1 === 'synthetic-before')).toBe(true)
+
+    const guard4Radio = document.querySelector('.cxl-question[data-qid="guard4"] input[type="radio"][value="A"]')
+    expect(guard4Radio).toBeTruthy()
+    fireEvent.click(guard4Radio.closest('label'))
+    expect(patch.mock.calls.some((call) => call[0].answers?.guard4 === 'A')).toBe(true)
+    expect(document.body.textContent).not.toMatch(/HIDDEN_/)
+  })
+
+  test('A-/A+ zoom scales the shared root font-size variable used by questions', () => {
+    const patch = makePatch()
+    render(<Listening exam={fixtureExam} strict data={{}} patch={patch} />)
+    const root = document.querySelector('.cxl-root')
+    expect(root.style.getPropertyValue('--cxl-size')).toBe('17px')
+    fireEvent.click(screen.getByRole('button', { name: 'Increase font size' }))
+    expect(root.style.getPropertyValue('--cxl-size')).toBe('18px')
+    fireEvent.click(screen.getByRole('button', { name: 'Increase font size' }))
+    expect(root.style.getPropertyValue('--cxl-size')).toBe('19px')
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease font size' }))
+    expect(root.style.getPropertyValue('--cxl-size')).toBe('18px')
+    expect(patch.mock.calls.map((c) => c[0]).some((a) => a.size === 18)).toBe(true)
+    for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getByRole('button', { name: 'Decrease font size' }))
+    expect(root.style.getPropertyValue('--cxl-size')).toBe('16px')
+    expect(screen.getByLabelText('Answer for question 1')).toBeTruthy()
+  })
+
+  test('paused disables legacy inputs and flag buttons', () => {
+    const patch = makePatch()
+    render(<Listening exam={fixtureExam} strict paused data={{}} patch={patch} />)
+    expect(screen.getByLabelText('Answer for question 1').disabled).toBe(true)
+    expect(screen.getByLabelText('Flag question 1').disabled).toBe(true)
   })
 
   test('imported exam plays its own local audio; no sample preload, no sample chip, no sample cues', () => {

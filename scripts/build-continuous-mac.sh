@@ -91,13 +91,21 @@ const titleList=(v,n,label)=>{
   if(!Array.isArray(v)||v.length!==n)fail(label+' must have exactly '+n+' titles')
   return v.map((t)=>{if(!nonemptyStr(t))fail(label+' titles must be nonempty strings');return t.trim()})
 }
+const optionalMean=(v,label)=>{
+  if(v===undefined)return undefined
+  if(typeof v!=='number'||!Number.isFinite(v))fail(label+' must be a finite number when provided')
+  return v
+}
 const sets=data.sets.map((s)=>{
   if(!isObj(s))fail('each set must be an object')
   if(!nonemptyStr(s.id))fail('set id must be a nonempty string')
   if(!nonemptyStr(s.tier))fail('set tier must be a nonempty string')
-  if(typeof s.listeningMean!=='number'||!Number.isFinite(s.listeningMean))fail('listeningMean must be a finite number')
-  if(typeof s.readingMean!=='number'||!Number.isFinite(s.readingMean))fail('readingMean must be a finite number')
-  return {id:s.id.trim(),listening:titleList(s.listening,4,'listening'),reading:titleList(s.reading,3,'reading'),tier:s.tier.trim(),listeningMean:s.listeningMean,readingMean:s.readingMean}
+  const out={id:s.id.trim(),listening:titleList(s.listening,4,'listening'),reading:titleList(s.reading,3,'reading'),tier:s.tier.trim()}
+  const listeningMean=optionalMean(s.listeningMean,'listeningMean')
+  if(listeningMean!==undefined)out.listeningMean=listeningMean
+  const readingMean=optionalMean(s.readingMean,'readingMean')
+  if(readingMean!==undefined)out.readingMean=readingMean
+  return out
 })
 writeFileSync(out+'.tmp',JSON.stringify({version:1,sets},null,2)+'\n')
 renameSync(out+'.tmp',out)

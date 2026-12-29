@@ -1,0 +1,300 @@
+/* NativeCompletion.css — shared native completion blocks (Listening + Reading).
+   Scoped under .nc / .nc-fallback; inherits the parent stage font size so
+   Reading zoom (A-/A+) scales these blanks too. Light/dark follows the app
+   [data-theme] when set and otherwise prefers-color-scheme. */
+
+.nc {
+  --nc-line: #d3dde8;
+  --nc-ink: #16233a;
+  --nc-muted: #5b6b7f;
+  --nc-accent: #0369a1;
+  --nc-accent-soft: #e3f0fa;
+  --nc-flag: #b45309;
+  --nc-panel: #f8fafc;
+  color: var(--nc-ink);
+  font-size: 1em;
+  line-height: 1.55;
+  min-width: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .nc {
+    --nc-line: #2c3a54;
+    --nc-ink: #e2e8f0;
+    --nc-muted: #94a3b8;
+    --nc-accent: #7dd3fc;
+    --nc-accent-soft: #0e3a56;
+    --nc-flag: #fbbf24;
+    --nc-panel: #16223a;
+  }
+}
+
+[data-theme='dark'] .nc {
+  --nc-line: #2c3a54;
+  --nc-ink: #e2e8f0;
+  --nc-muted: #94a3b8;
+  --nc-accent: #7dd3fc;
+  --nc-accent-soft: #0e3a56;
+  --nc-flag: #fbbf24;
+  --nc-panel: #16223a;
+}
+
+[data-theme='light'] .nc {
+  --nc-line: #d3dde8;
+  --nc-ink: #16233a;
+  --nc-muted: #5b6b7f;
+  --nc-accent: #0369a1;
+  --nc-accent-soft: #e3f0fa;
+  --nc-flag: #b45309;
+  --nc-panel: #f8fafc;
+}
+
+.nc-instructions {
+  margin: 0.2rem 0 0.55rem;
+  color: var(--nc-muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.nc-heading {
+  margin: 0.55rem 0 0.35rem;
+  font-size: 1.02em;
+  line-height: 1.35;
+}
+
+.nc-sub {
+  margin: 0.6rem 0 0.25rem;
+  font-size: 0.95em;
+  line-height: 1.35;
+}
+
+.nc p {
+  margin: 0.35rem 0;
+}
+
+.nc-noteblock {
+  padding: 0.45rem 0.65rem;
+  border: 1px dashed var(--nc-line);
+  border-radius: 8px;
+  background: var(--nc-panel);
+}
+
+.nc-list,
+.nc-flow {
+  margin: 0.3rem 0 0.45rem;
+  padding-left: 1.5em;
+}
+
+.nc-list li,
+.nc-flow li {
+  margin: 0.18rem 0;
+}
+
+.nc-flow li::marker {
+  color: var(--nc-accent);
+  font-weight: 700;
+}
+
+.nc-table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.45rem 0 0.7rem;
+  font-size: 0.95em;
+}
+
+.nc-table th,
+.nc-table td {
+  border: 1px solid var(--nc-line);
+  padding: 0.35rem 0.55rem;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.nc-table th {
+  background: var(--nc-accent-soft);
+  font-weight: 600;
+}
+
+/* Inline numbered blank */
+.nc-blank {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.3rem;
+  margin: 0 0.15rem;
+  padding: 0.05rem 0.3rem 0.05rem 0.15rem;
+  border-radius: 7px;
+  vertical-align: baseline;
+  user-select: none;
+}
+
+.nc-blank:focus-within {
+  background: var(--nc-accent-soft);
+  outline: 1px solid var(--nc-accent);
+  outline-offset: 0;
+}
+
+.nc-num {
+  display: inline-block;
+  min-width: 1.55em;
+  padding: 0.02em 0.28em;
+  border-radius: 5px;
+  background: var(--nc-accent-soft);
+  color: var(--nc-accent);
+  font-size: 0.82em;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.nc-input {
+  font: inherit;
+  font-size: 1em;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--nc-line);
+  border-bottom: 2px solid var(--nc-muted);
+  border-radius: 5px 5px 0 0;
+  padding: 0.12rem 0.4rem;
+  min-width: 7ch;
+  max-width: 16rem;
+}
+
+.nc-select {
+  width: auto;
+  min-width: 8ch;
+  max-width: 18rem;
+}
+
+.nc-input:focus-visible {
+  outline: 2px solid var(--nc-accent);
+  outline-offset: 1px;
+}
+
+.nc-input:disabled {
+  opacity: 0.55;
+}
+
+.nc-flag,
+.nc-clear {
+  border: none;
+  background: transparent;
+  color: var(--nc-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.95em;
+  line-height: 1.2;
+  padding: 0.05rem 0.2rem;
+  border-radius: 5px;
+}
+
+.nc-flag.nc-flagged {
+  color: var(--nc-flag);
+}
+
+.nc-flag:focus-visible,
+.nc-clear:focus-visible {
+  outline: 2px solid var(--nc-accent);
+  outline-offset: 1px;
+}
+
+.nc-flag:disabled,
+.nc-clear:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nc-note {
+  display: inline-flex;
+  flex-direction: column;
+  font-size: 0.82em;
+}
+
+.nc-note summary {
+  cursor: pointer;
+  color: var(--nc-muted);
+  padding: 0.05rem 0.2rem;
+}
+
+.nc-notetext {
+  width: 14rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.3rem;
+  font: inherit;
+  font-size: 0.9em;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--nc-line);
+  border-radius: 6px;
+  padding: 0.35rem 0.45rem;
+  resize: vertical;
+}
+
+.nc-wordbank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px dashed var(--nc-line);
+  border-radius: 8px;
+  font-size: 0.85em;
+}
+
+.nc-wordbank b {
+  color: var(--nc-muted);
+  margin-right: 0.3rem;
+}
+
+.nc-wordbank span {
+  border: 1px solid var(--nc-line);
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem;
+  background: var(--nc-accent-soft);
+}
+
+.nc-figure {
+  margin: 0.45rem 0;
+  padding: 0.55rem;
+  border: 1px solid var(--nc-line);
+  border-radius: 8px;
+  overflow: auto;
+}
+
+.nc-figure img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Stacked fallback variant */
+.nc-fallbackq {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px dashed var(--nc-line);
+}
+
+.nc-fallbackq .nc-blank {
+  margin: 0;
+}
+
+/* Listening gets a marginally tighter rhythm; Reading inherits stage size. */
+.nc-listening .nc-table {
+  font-size: 0.92em;
+}
+
+@media (max-width: 640px) {
+  .nc-notetext {
+    width: 10rem;
+  }
+
+  .nc-table th,
+  .nc-table td {
+    padding: 0.28rem 0.4rem;
+  }
+}

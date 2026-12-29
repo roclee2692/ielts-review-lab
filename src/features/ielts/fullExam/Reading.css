@@ -36,6 +36,30 @@
   }
 }
 
+[data-theme='dark'] .rx {
+  --rx-bg: #0b1220;
+  --rx-panel: #131c2e;
+  --rx-ink: #e2e8f0;
+  --rx-muted: #94a3b8;
+  --rx-line: #27344d;
+  --rx-accent: #7dd3fc;
+  --rx-accent-soft: #0c3a5b;
+  --rx-flag: #fbbf24;
+  --rx-answer: #34d399;
+}
+
+[data-theme='light'] .rx {
+  --rx-bg: #eef2f7;
+  --rx-panel: #ffffff;
+  --rx-ink: #0f172a;
+  --rx-muted: #5b6b7f;
+  --rx-line: #dbe3ec;
+  --rx-accent: #0369a1;
+  --rx-accent-soft: #e0f2fe;
+  --rx-flag: #b45309;
+  --rx-answer: #047857;
+}
+
 .rx button {
   font: inherit;
   color: inherit;
@@ -89,6 +113,52 @@
   color: var(--rx-muted);
   font-size: 0.78em;
 }
+/* Floating selection toolbar anchored to the current text selection (mouse or keyboard). */
+.rx-seltools {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  max-width: min(92vw, 24rem);
+  padding: 0.35rem 0.5rem;
+  background: var(--rx-panel);
+  border: 1px solid var(--rx-line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgb(15 23 42 / 0.18);
+  font-size: calc(var(--rx-size, 17px) * 0.9);
+}
+.rx-selnote-editor {
+  display: flex;
+  flex-basis: 100%;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+.rx-selnote-input {
+  flex: 1 1 12rem;
+  margin-top: 0;
+}
+.rx-mark:focus-visible {
+  outline: 2px solid var(--rx-accent);
+  outline-offset: 1px;
+}
+.rx-selnotes {
+  margin: 0.8rem 0 0;
+  padding: 0 0 0 1.1rem;
+  color: var(--rx-muted);
+  font-size: calc(var(--rx-size, 17px) * 0.88);
+}
+.rx-selnotes li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
+.rx-selnotes-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .rx-empty {
   padding: 2rem;
 }
@@ -139,6 +209,8 @@
 .rx-questions {
   flex: 1 1 0;
   padding: 1rem 1.1rem 2.5rem;
+  /* A−/A+ applies to the whole questions pane (stems, options, notes), not only the article. */
+  font-size: var(--rx-size, 17px);
 }
 
 /* 题目块 */
@@ -149,7 +221,7 @@
 .rx-instruction {
   margin: 0.4rem 0 0.6rem;
   color: var(--rx-muted);
-  font-size: 0.85em;
+  font-size: calc(var(--rx-size, 17px) * 0.9);
   font-weight: 600;
 }
 .rx-stem {
@@ -181,6 +253,7 @@
 }
 .rx-input {
   font: inherit;
+  font-size: inherit;
   color: inherit;
   background: transparent;
   border: 1px solid var(--rx-line);
@@ -225,7 +298,7 @@
   border: 1px solid var(--rx-line);
   border-radius: var(--rx-radius);
   background: var(--rx-bg);
-  font-size: 0.85em;
+  font-size: calc(var(--rx-size, 17px) * 0.92);
 }
 .rx-legend div {
   display: flex;
@@ -248,7 +321,7 @@
   padding: 0.5rem 0.7rem;
   border: 1px dashed var(--rx-line);
   border-radius: var(--rx-radius);
-  font-size: 0.85em;
+  font-size: calc(var(--rx-size, 17px) * 0.92);
 }
 .rx-wordbank b {
   color: var(--rx-muted);
@@ -288,7 +361,7 @@
   margin: 0.5rem 0 0.8rem;
   width: 100%;
   max-width: 42rem;
-  font-size: 0.92em;
+  font-size: calc(var(--rx-size, 17px) * 0.95);
 }
 .rx-table th,
 .rx-table td {
@@ -321,7 +394,7 @@
   align-items: center;
   gap: 0.8rem;
   margin-top: 0.3rem;
-  font-size: 0.85em;
+  font-size: calc(var(--rx-size, 17px) * 0.9);
 }
 .rx-qactions summary {
   cursor: pointer;
@@ -333,6 +406,7 @@
   box-sizing: border-box;
   margin-top: 0.4rem;
   font: inherit;
+  font-size: inherit;
   color: inherit;
   background: transparent;
   border: 1px solid var(--rx-line);
@@ -341,23 +415,46 @@
   resize: vertical;
 }
 
-/* 底部编号导航状态 */
+/* 原生补全组内被跳过题目的空锚点：仅保住 rxq-{id} 的位置，不占视觉空间。 */
+.rx-native-anchor {
+  height: 0;
+  overflow: hidden;
+}
+
+/* 底部编号导航：严格单行紧凑条，仅当前篇号码渲染；非当前篇为可见的紧凑按钮
+   （一键切换后其号码出现）。无横向滚动、无隐藏导航。 */
 .rx-nav {
+  flex: 0 0 auto;
+  min-height: 42px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
   border-top: 1px solid var(--rx-line);
   background: var(--rx-panel);
-  padding: 0.5rem 0.9rem 0.7rem;
-  max-height: 30%;
-  overflow: auto;
+  padding: 0.3rem 0.75rem;
+  overflow: visible;
 }
 .rx-status {
+  flex: 0 0 auto;
+  white-space: nowrap;
   color: var(--rx-muted);
-  font-size: 0.82em;
-  margin-bottom: 0.4rem;
+  font-size: 0.8em;
 }
 .rx-navgroups {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1.2rem;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.6rem;
+  overflow: visible;
+}
+.rx-navgroup {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
 }
 .rx-navgroup.rx-on .rx-partbtn {
   background: var(--rx-accent);
@@ -368,24 +465,30 @@
   border: 1px solid var(--rx-line);
   background: transparent;
   border-radius: var(--rx-radius);
-  padding: 0.2rem 0.6rem;
+  padding: 0.15rem 0.55rem;
   cursor: pointer;
-  font-size: 0.85em;
-  margin-bottom: 0.35rem;
+  font-size: 0.82em;
+  white-space: nowrap;
 }
 .rx-nums {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
+  flex-wrap: nowrap;
+  gap: 3px;
 }
 .rx-num {
-  min-width: 2em;
+  flex: 0 0 auto;
+  min-width: 26px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--rx-line);
   background: transparent;
   border-radius: 6px;
-  padding: 0.1rem 0.2rem;
+  padding: 0.05rem 0.15rem;
   cursor: pointer;
-  font-size: 0.8em;
+  font-size: 0.78em;
+  line-height: 1;
 }
 .rx-num.rx-answered {
   border-color: var(--rx-answer);
@@ -397,6 +500,11 @@
   border-color: var(--rx-flag);
   color: #fff;
 }
+.rx-partbtn:focus-visible,
+.rx-num:focus-visible {
+  outline: 2px solid var(--rx-accent);
+  outline-offset: 1px;
+}
 
 /* 暂停态 */
 .rx[data-paused='true'] .rx-body,
@@ -406,7 +514,23 @@
   user-select: none;
 }
 
-/* 窄屏：纵向堆叠，隐藏竖向拖拽条 */
+/* 短屏：页脚再压高一档，快捷键提示让位（功能不变） */
+@media (max-height: 620px) {
+  .rx-nav {
+    min-height: 38px;
+  }
+  .rx-hint {
+    display: none;
+  }
+}
+
+/* 窄屏：纵向堆叠，隐藏竖向拖拽条；页脚仍为单行（仅当前篇号码渲染） */
+@media (max-width: 900px) {
+  .rx-status {
+    font-size: 0.72em;
+  }
+}
+
 @media (max-width: 860px) {
   .rx-body {
     flex-direction: column;

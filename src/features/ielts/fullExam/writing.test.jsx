@@ -59,6 +59,25 @@ describe('fullExam/Writing', () => {
     expect(screen.getByTestId('writing-word-count').textContent).toContain('0 / 150')
   })
 
+  it('标题已含 Task 1 时不重复渲染 WRITING TASK 1 kicker；标题无任务字样时 kicker 只出现一次', () => {
+    renderWriting()
+    // fixture 标题为 "Task 1 · Synthetic bar chart"：kicker 不应再重复一遍
+    expect(screen.queryByText('WRITING TASK 1')).toBeNull()
+    expect(screen.getByText('Task 1 · Synthetic bar chart')).toBeTruthy()
+  })
+
+  it('标题不含任务字样时 kicker 恰好出现一次', () => {
+    const plainTitleExam = {
+      ...exam,
+      writing: {
+        ...exam.writing,
+        task1: { ...exam.writing.task1, title: 'Synthetic chart only' },
+      },
+    }
+    render(<Writing exam={plainTitleExam} strict data={baseData} patch={() => {}} />)
+    expect(screen.getAllByText('WRITING TASK 1')).toHaveLength(1)
+  })
+
   it('输入经 patch 浅合并保存，answers 以 task.id 为键', async () => {
     const { patch } = renderWriting()
     const area = screen.getByLabelText('Writing Task 1 作文输入区')
@@ -225,9 +244,12 @@ describe('fullExam/Writing', () => {
     expect(screen.queryByText(/剩余|倒计时/)).toBeNull()
   })
 
-  it('考试中不出现任何教学内容（清单/讲解）', () => {
-    renderWriting({ strict: false })
-    expect(screen.queryByText(/首段|Overview|结尾|checklist|建议.*立场/)).toBeNull()
+  it('严格模式展开计划后仍不出现任何教学内容（只有中性空白草稿）', () => {
+    renderWriting({ strict: true })
+    fireEvent.click(screen.getByRole('button', { name: '计划' }))
+    expect(screen.getByLabelText('草稿便笺')).toBeTruthy()
+    expect(screen.queryByText(/首段|Overview|结尾|checklist|建议.*立场|论证链|比较分组/)).toBeNull()
+    expect(screen.queryByLabelText(/结构与 Overview|论证链|我的立场/)).toBeNull()
   })
 
   it('没有写作任务时给出空态', () => {
@@ -265,6 +287,49 @@ describe('末字符同步落盘（pagehide/交卷早于 rAF）', () => {
     fireEvent(window, new Event('pagehide'))
     stageFlushRef.current()
     expect(syncCommit).not.toHaveBeenCalled()
+  })
+
+  it('每次输入立即同步落盘，不等 rAF 或外壳回显', () => {
+    const syncCommit = vi.fn()
+    renderWriting({ syncCommit })
+    const area = screen.getByLabelText('Writing Task 1 作文输入区')
+    fireEvent.change(area, { target: { value: 'immediate tail' } })
+    expect(syncCommit).toHaveBeenCalledWith({ answers: { w1: 'immediate tail', w2: '' } })
+  })
+
+  it('外壳已回显最新全文但尚未落盘：pagehide 仍保住末字符（强制 lost-tail 路径）', async () => {
+    // 外壳 patch 立即把最新值回显进 data，却不负责持久化；
+    // 持久化只由 syncCommit 承担，模拟 React 状态已更新、useEffect 落盘尚未发生的窗口。
+    const persisted = { value: { w1: '', w2: '' } }
+    function EchoWithoutPersistShell() {
+      const [data, setData] = useState(baseData)
+      const shellPatch = useCallback(part => setData(prev => ({ ...prev, ...part })), [])
+      const syncCommit = useCallback(part => {
+        if (part.answers) persisted.value = { ...part.answers }
+      }, [])
+      return (
+        <Writing
+          exam={exam}
+          strict
+          data={data}
+          patch={shellPatch}
+          syncCommit={syncCommit}
+          remaining={1800}
+          paused={false}
+          volume={0.5}
+        />
+      )
+    }
+    render(<EchoWithoutPersistShell />)
+    const area = screen.getByLabelText('Writing Task 1 作文输入区')
+    fireEvent.change(area, { target: { value: 'trail chars before reload' } })
+    await flushWritingFrame()
+    // 旧实现：rAF 已把全文回显给外壳，但同步落盘要等离开时机；
+    // 若此刻刷新且 pagehide 因「外部已等值」提前返回，尾部字符就丢失。
+    expect(persisted.value).toEqual({ w1: 'trail chars before reload', w2: '' })
+    fireEvent(window, new Event('pagehide'))
+    expect(persisted.value).toEqual({ w1: 'trail chars before reload', w2: '' })
+    expect(area.value).toBe('trail chars before reload')
   })
 })
 
@@ -386,6 +451,8 @@ describe('迟到回声确定性与在途 patch 落盘（RC1 回归）', () => {
     const { rerender, patch } = renderWriting({ syncCommit, stageFlushRef })
     const area = screen.getByLabelText('Writing Task 1 作文输入区')
     fireEvent.change(area, { target: { value: 'frame flushed tail' } })
+    // 逐键同步落盘已在输入时发生（见上一组回归）；此处只验证在途帧的桥/pagehide 落盘。
+    syncCommit.mockClear()
     await flushWritingFrame() // patch 已发出，pending=false，外壳尚未回显
     expect(syncCommit).not.toHaveBeenCalled()
     stageFlushRef.current?.()
@@ -401,6 +468,171 @@ describe('迟到回声确定性与在途 patch 落盘（RC1 回归）', () => {
     stageFlushRef.current?.()
     fireEvent(window, new Event('pagehide'))
     expect(syncCommit).not.toHaveBeenCalled()
+  })
+})
+
+describe('写作计划（计划 ↔ 写作）', () => {
+  it('非 strict 默认展开计划：独立 plans patch 落盘，不进 answers、不计词数', async () => {
+    const { patch } = renderWriting({ strict: false })
+    const overview = screen.getByLabelText('结构与 Overview')
+    expect(screen.getByLabelText('比较分组')).toBeTruthy()
+    expect(screen.getByLabelText('关键数据与单位')).toBeTruthy()
+    fireEvent.change(overview, { target: { value: 'overall rising trend' } })
+    await flushWritingFrame()
+    expect(patch).toHaveBeenCalledWith({ plans: { w1: { overview: 'overall rising trend' }, w2: {} } })
+    expect(patch.mock.calls.some(([part]) => JSON.stringify(part.answers ?? '').includes('overall rising')))
+      .toBe(false)
+    expect(screen.getByTestId('writing-word-count').textContent).toContain('0 / 150')
+    expect(screen.getByRole('button', { name: 'Task 1 · 0/150 词' })).toBeTruthy()
+  })
+
+  it('Task 2 计划字段齐备', () => {
+    const { rerender, patch } = renderWriting({ strict: false })
+    rerender(
+      <Writing exam={exam} strict={false} data={{ ...baseData, index: 1 }} patch={patch} remaining={1800} paused={false} volume={0.5} />,
+    )
+    expect(screen.getByLabelText('改写题目（问题）')).toBeTruthy()
+    expect(screen.getByLabelText('我的立场')).toBeTruthy()
+    expect(screen.getByLabelText('论证链 1')).toBeTruthy()
+    expect(screen.getByLabelText('论证链 2')).toBeTruthy()
+    expect(screen.getByLabelText('回应另一方观点')).toBeTruthy()
+    expect(screen.getByLabelText('结尾（可选）')).toBeTruthy()
+  })
+
+  it('计划↔写作切换与收起：来回切换保留计划文本与作文草稿', async () => {
+    renderWriting({ strict: false })
+    const essay = screen.getByLabelText('Writing Task 1 作文输入区')
+    fireEvent.change(essay, { target: { value: 'essay draft body' } })
+    fireEvent.change(screen.getByLabelText('结构与 Overview'), { target: { value: 'plan note here' } })
+    await flushWritingFrame()
+    fireEvent.click(screen.getByRole('button', { name: '写作' }))
+    expect(screen.queryByLabelText('结构与 Overview')).toBeNull()
+    expect(screen.getByLabelText('Writing Task 1 作文输入区').value).toBe('essay draft body')
+    fireEvent.click(screen.getByRole('button', { name: '计划' }))
+    expect(screen.getByLabelText('结构与 Overview').value).toBe('plan note here')
+    fireEvent.click(screen.getByLabelText('收起写作计划'))
+    expect(screen.queryByLabelText('结构与 Overview')).toBeNull()
+    expect(screen.getByRole('button', { name: '写作' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('切任务前未冲刷的计划同步落盘：两篇计划与草稿各自完整', async () => {
+    function MergeShell() {
+      const [data, setData] = useState(baseData)
+      const patch = useCallback(part => setData(prev => ({ ...prev, ...part })), [])
+      return <Writing exam={exam} strict={false} data={data} patch={patch} remaining={1800} paused={false} volume={0.5} />
+    }
+    render(<MergeShell />)
+    fireEvent.change(screen.getByLabelText('结构与 Overview'), { target: { value: 'task one plan' } })
+    fireEvent.change(screen.getByLabelText('Writing Task 1 作文输入区'), { target: { value: 'task one essay' } })
+    // 不等 rAF 直接切任务：同步冲刷必须保住计划与作文
+    fireEvent.click(screen.getByRole('button', { name: 'Task 2 · 0/250 词' }))
+    fireEvent.change(screen.getByLabelText('论证链 1'), { target: { value: 'task two chain' } })
+    await flushWritingFrame()
+    fireEvent.click(screen.getByRole('button', { name: /Task 1 ·/ }))
+    expect(screen.getByLabelText('结构与 Overview').value).toBe('task one plan')
+    expect(screen.getByLabelText('Writing Task 1 作文输入区').value).toBe('task one essay')
+    fireEvent.click(screen.getByRole('button', { name: /Task 2 · 0\/250/ }))
+    expect(screen.getByLabelText('论证链 1').value).toBe('task two chain')
+  })
+
+  it('外部恢复快照：data.plans 覆盖显示且与恢复作文各自独立', () => {
+    const { rerender, patch } = renderWriting({ strict: false })
+    rerender(
+      <Writing
+        exam={exam}
+        strict={false}
+        data={{ ...baseData, answers: { w1: 'restored essay' }, plans: { w1: { overview: 'restored plan' } } }}
+        patch={patch}
+        remaining={1800}
+        paused={false}
+        volume={0.5}
+      />,
+    )
+    expect(screen.getByLabelText('结构与 Overview').value).toBe('restored plan')
+    expect(screen.getByLabelText('Writing Task 1 作文输入区').value).toBe('restored essay')
+    expect(screen.getByTestId('writing-word-count').textContent).toContain('2 / 150')
+  })
+
+  it('strict 默认收起；展开只有空白便笺、无提示无拼写检查，切换后保留', async () => {
+    const { patch } = renderWriting({ strict: true })
+    expect(screen.queryByLabelText('草稿便笺')).toBeNull()
+    expect(screen.getByRole('button', { name: '写作' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '计划' }))
+    const scratch = screen.getByLabelText('草稿便笺')
+    expect(scratch.getAttribute('placeholder')).toBe('')
+    expect(scratch.getAttribute('spellcheck')).toBe('false')
+    expect(scratch.getAttribute('autocorrect')).toBe('off')
+    fireEvent.change(scratch, { target: { value: 'neutral note' } })
+    await flushWritingFrame()
+    expect(patch).toHaveBeenCalledWith({ plans: { w1: { scratch: 'neutral note' }, w2: {} } })
+    expect(screen.getByTestId('writing-word-count').textContent).toContain('0 / 150')
+    fireEvent.click(screen.getByRole('button', { name: '写作' }))
+    fireEvent.click(screen.getByRole('button', { name: '计划' }))
+    expect(screen.getByLabelText('草稿便笺').value).toBe('neutral note')
+  })
+
+  it('IME 组词期间不逐键同步落盘，compositionend 立即同步最新计划', () => {
+    const syncCommit = vi.fn()
+    renderWriting({ strict: false, syncCommit })
+    const overview = screen.getByLabelText('结构与 Overview')
+    fireEvent.compositionStart(overview)
+    fireEvent.change(overview, { target: { value: 'ni' } })
+    fireEvent.change(overview, { target: { value: '你好' } })
+    expect(syncCommit).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(overview)
+    expect(syncCommit).toHaveBeenCalledWith({ plans: { w1: { overview: '你好' }, w2: {} } })
+  })
+
+  it('IME 组词期间不落盘，组词结束才统一冲刷计划', async () => {
+    const { patch } = renderWriting({ strict: false })
+    const overview = screen.getByLabelText('结构与 Overview')
+    fireEvent.compositionStart(overview)
+    fireEvent.change(overview, { target: { value: 'composing text' } })
+    await flushWritingFrame()
+    expect(patch.mock.calls.some(([part]) => part.plans !== undefined)).toBe(false)
+    fireEvent.compositionEnd(overview)
+    await flushWritingFrame()
+    expect(patch).toHaveBeenCalledWith({ plans: { w1: { overview: 'composing text' }, w2: {} } })
+  })
+
+  it('pagehide 早于 rAF：计划经 syncCommit 同步落盘', async () => {
+    const syncCommit = vi.fn()
+    renderWriting({ strict: false, syncCommit })
+    fireEvent.change(screen.getByLabelText('结构与 Overview'), { target: { value: 'last frame plan' } })
+    fireEvent(window, new Event('pagehide'))
+    expect(syncCommit).toHaveBeenCalledWith({ plans: { w1: { overview: 'last frame plan' }, w2: {} } })
+  })
+
+  it('paused 时计划只读且已写内容不丢', async () => {
+    const { rerender, patch } = renderWriting({ strict: false })
+    fireEvent.change(screen.getByLabelText('结构与 Overview'), { target: { value: 'pause keeps plan' } })
+    await flushWritingFrame()
+    rerender(
+      <Writing exam={exam} strict={false} data={baseData} patch={patch} remaining={1800} paused volume={0.5} />,
+    )
+    const overview = screen.getByLabelText('结构与 Overview')
+    expect(overview.readOnly).toBe(true)
+    expect(overview.value).toBe('pause keeps plan')
+  })
+
+  it('复制只含作文：计划文本绝不进入剪贴板', async () => {
+    const writeText = vi.fn(async () => {})
+    const originalClipboard = navigator.clipboard
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    try {
+      renderWriting({ strict: false })
+      fireEvent.change(screen.getByLabelText('结构与 Overview'), { target: { value: 'secret plan phrase' } })
+      fireEvent.change(screen.getByLabelText('Writing Task 1 作文输入区'), { target: { value: 'visible essay body words' } })
+      await flushWritingFrame()
+      fireEvent.click(screen.getByRole('button', { name: '复制题目和完整作文' }))
+      await flushWritingFrame()
+      expect(writeText).toHaveBeenCalledTimes(1)
+      const copied = String(writeText.mock.calls[0][0])
+      expect(copied).toContain('visible essay body words')
+      expect(copied).not.toContain('secret plan phrase')
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { value: originalClipboard, configurable: true })
+    }
   })
 })
 

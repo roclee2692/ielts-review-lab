@@ -54,6 +54,6 @@ jobs:
           test "$(head -c 2 "$prefix-win-x64.exe")" = MZ
           test "$(head -c 4 "$prefix-linux-x86_64.AppImage" | tail -c 3)" = ELF
           sha256sum "${files[@]}" | tee SHA256SUMS.txt
-          gh release create "$TAG" --verify-tag --draft --title "IELTS Review Lab $TAG · 雅思连续模考与复盘" --notes "三端桌面版 v1.0：连续模考流程按听力→阅读→写作依次进行，含长短两套原创合成模拟听力原声；支持本地授权的结构化 Cambridge 媒体导入功能，应用本身不包含真题试卷，也不包含任何私有音频或个人数据。复盘自动保存成绩与错因，可复制给 AI 仅写入剪贴板。macOS 按芯片选择 arm64 或 x64，Windows 选择 exe，Linux 选择 AppImage。安装包未签名（无开发者证书与 Apple 公证），系统可能提示阻止运行。下载后请核对 SHA256SUMS.txt 校验和。" "${files[@]}" SHA256SUMS.txt
+          gh release create "$TAG" --verify-tag --draft --title "IELTS Review Lab $TAG · 雅思连续模考与复盘" --notes "三端桌面版：模考按听力 → 阅读 → 写作统一交卷，预检可选严格模考或练习模式；交卷后的成绩、证据、选项与复盘入口按实际数据展示，缺失不补造，可复制 AI 复盘提示词（仅写入剪贴板）。公开分发只含源码、原创合成样卷、本地导入器与开放模板，不附带私有内置卷，不含也不保证内置正式考试原题、剑桥或社区私有材料及任何个人数据；本地导入材料与个人离线卷仅留本机，不得再分发；不提供在线模考页。macOS 按芯片选 arm64 或 x64，Windows 选 exe，Linux 选 AppImage；安装包未签名（无开发者证书与 Apple 公证），系统可能提示阻止运行；下载后请核对 SHA256SUMS.txt 校验和。" "${files[@]}" SHA256SUMS.txt
           test "$(gh release view "$TAG" --json assets --jq '.assets | length')" = 5
           gh release edit "$TAG" --draft=false

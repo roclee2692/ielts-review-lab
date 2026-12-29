@@ -51,6 +51,15 @@ export function normalizeText(value) {
   return String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
+// 比较归一：仅把合法千分位中的逗号去掉（如 1,500 ≡ 1500、25,000,000 ≡ 25000000），
+// 不做任何宽泛英文容错（不折叠单复数、不互换近义词、不忽略拼写差异）。
+function normalizeForComparison(value) {
+  return normalizeText(value).replace(
+    /(?<![0-9,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![0-9,])/g,
+    (match) => match.replace(/,/g, ''),
+  )
+}
+
 // 客观选项字母覆盖 A–Z（不止 A–E：matching/mcq 家族可扩展到更多选项）。
 function lettersOf(value) {
   return String(value ?? '').toUpperCase().match(/[A-Z]/g) || []
@@ -88,8 +97,8 @@ export function isCorrectAnswer(question, rawAnswer) {
   if (type === 'mcq-multi') {
     return sameLetterSet(lettersOf(rawAnswer), keys.flatMap(key => lettersOf(key)))
   }
-  const answer = normalizeText(rawAnswer)
-  return answer !== '' && keys.some(key => normalizeText(key) === answer)
+  const answer = normalizeForComparison(rawAnswer)
+  return answer !== '' && keys.some(key => normalizeForComparison(key) === answer)
 }
 
 // 词数统计：逗号千分位（1,000）与小数（3.5）算一个词；
@@ -101,7 +110,8 @@ export function countWords(text) {
 }
 
 export function scoreSection(questions, answers) {
-  const items = questions.map(question => {
+  const list = Array.isArray(questions) ? questions : []
+  const items = list.map(question => {
     const answer = answers?.[question.id] ?? ''
     return {
       id: question.id,
@@ -110,10 +120,57 @@ export function scoreSection(questions, answers) {
       prompt: question.prompt,
       answer,
       key: question.key,
+      answerGroup: typeof question.answerGroup === 'string' && question.answerGroup.trim() !== '' ? question.answerGroup.trim() : '',
       correct: isCorrectAnswer(question, answer),
       explanation: question.explanation || '',
     }
   })
+
+  // answerGroup 镜像对：同一组内各题（常见为相邻两题）在各自答案集合内
+  // 任意顺序作答都算对，每题 1 分，但同一答案不得重复得分。
+  // 用二部图最大匹配实现：左部为作答槽位，右部为组内各题的答案键（含 "/" 替选），
+  // 左槽位的作答能匹配某右部键即连边；最大匹配保证一键至多被一题占用。
+  const groups = new Map()
+  items.forEach((item, index) => {
+    if (!item.answerGroup) return
+    if (!groups.has(item.answerGroup)) groups.set(item.answerGroup, [])
+    groups.get(item.answerGroup).push(index)
+  })
+
+  for (const indices of groups.values()) {
+    if (indices.length < 2) continue
+    const adjacency = indices.map(itemIndex =>
+      indices
+        .map((expectedIndex, expectedPos) => (
+          isCorrectAnswer(list[expectedIndex], items[itemIndex].answer) ? expectedPos : -1
+        ))
+        .filter(pos => pos !== -1),
+    )
+    const matchRightToLeft = new Array(indices.length).fill(-1)
+    const matchLeftToRight = new Array(indices.length).fill(-1)
+
+    const tryAssign = (leftPos, visited) => {
+      for (const rightPos of adjacency[leftPos]) {
+        if (visited[rightPos]) continue
+        visited[rightPos] = true
+        if (matchRightToLeft[rightPos] === -1 || tryAssign(matchRightToLeft[rightPos], visited)) {
+          matchRightToLeft[rightPos] = leftPos
+          matchLeftToRight[leftPos] = rightPos
+          return true
+        }
+      }
+      return false
+    }
+
+    indices.forEach((_, leftPos) => {
+      tryAssign(leftPos, new Array(indices.length).fill(false))
+    })
+
+    indices.forEach((itemIndex, leftPos) => {
+      items[itemIndex].correct = matchLeftToRight[leftPos] !== -1
+    })
+  }
+
   return {
     total: items.length,
     correct: items.filter(item => item.correct).length,
