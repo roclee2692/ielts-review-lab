@@ -136,7 +136,7 @@ describe('DictationLab · 首屏列表练习', () => {
     expect(document.querySelector('.settle-sub').textContent).toContain('只统计已作答的 3 题')
     expect(document.querySelector('.settle-rate').textContent).toContain('1/3')
     expect(screen.getByRole('button', { name: /续练剩余 7 个/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /强化错词 2 词/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /强化 2 词/ })).toBeTruthy()
     const afterSettle = saved()
     expect(afterSettle.activeRound).toMatchObject({ stage: 'settled', partial: true })
     expect(afterSettle.activeRound.items.filter(item => item.resolved)).toHaveLength(3)
@@ -199,7 +199,13 @@ describe('DictationLab · 强化跟写与直接重听写', () => {
     advance(50)
 
     fireEvent.click(screen.getByRole('button', { name: '先练到这里' }))
-    const strengthen = screen.getByRole('button', { name: /强化错词 2 词/ })
+    expect(document.querySelector('.settle-summary').textContent).toContain('首答错误 1')
+    fireEvent.click(screen.getByRole('tab', { name: '跳过 1' }))
+    expect(document.querySelectorAll('.settle-row')).toHaveLength(1)
+    expect(document.querySelector('.settle-row').textContent).toContain(target3)
+    expect(screen.getByRole('button', { name: '强化 1 词' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: '全部 3' }))
+    const strengthen = screen.getByRole('button', { name: /强化 2 词/ })
     fireEvent.click(strengthen)
     advance(60)
 

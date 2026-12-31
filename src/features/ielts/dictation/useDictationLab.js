@@ -1,3 +1,4 @@
+import { scheduleFeedback } from './feedbackClock.js'
 import { readRhythm } from './rhythm.js'
 import { pronounce } from '../domain/speedDictation.js'
 // Session engine for the dictation lab: round lifecycle, playback sequence,
@@ -14,13 +15,19 @@ import {
   isCorrectAnswer, norm, tidy,
 } from './core.js'
 import {
-  archiveActiveState, availableEntries, bankEntries, buildMixedSelection, clone,
-  entryFor, freshState, loadState, makeRound, normalizeSize, pickRandom, recomputeOutcomes, saveState,
+  archiveActiveState, availableEntries, bankEntries, buildMixedSelection, clearDraft, clone,
+  entryFor, freshState, loadState, makeRound, normalizeSize, pickRandom, recomputeOutcomes, saveDraft, saveState,
   shrinkPreview, shuffle, startRoundInState, STORAGE_KEY,
 } from './store.js'
 
 const AUTO_GAP = 420
 const LOOP_GAP = 700
+const DRAFT_SAVE_DELAY = 200
+
+function holdNow() {
+  const perf = globalThis.performance
+  return perf && typeof perf.now === 'function' ? perf.now() : Date.now()
+}
 
 // Offline pack ships one clip per accent; treat those accents as available even
 // when the system has no local voice installed. Only when the probe confirmed
@@ -46,12 +53,14 @@ export function useDictationLab({ autoStart = true } = {}) {
   const [now, setNow] = useState(() => Date.now())
   const [notice, setNoticeState] = useState(null)
   const noticeTimer = useRef(null)
+  const pendingSaveRef = useRef(null)
+  const deferredSaveRef = useRef(false)
   const [saveError, setSaveError] = useState(false)
   const playTokenRef = useRef(0)
   const holdRef = useRef(null)
   // Never reuse a completion callback after pausing or changing the active word.
   const clearHold = useCallback(() => {
-    clearTimeout(holdRef.current?.timer)
+    holdRef.current?.timer?.()
     clearTimeout(holdRef.current?.watchdog)
     holdRef.current = null
   }, [])
@@ -60,31 +69,87 @@ export function useDictationLab({ autoStart = true } = {}) {
   const mountedRef = useRef(true)
   const tickRef = useRef(() => {})
 
-  const notify = useCallback((text, tone = 'info') => {
-    if (noticeTimer.current) clearTimeout(noticeTimer.current)
-    setNoticeState(text ? { text, tone } : null)
-    if (text) noticeTimer.current = setTimeout(() => setNoticeState(null), 4600)
+  const clearNotice = useCallback(() => {
+    if (noticeTimer.current) {
+      clearTimeout(noticeTimer.current)
+      noticeTimer.current = null
+    }
+    setNoticeState(null)
   }, [])
+
+  const notify = useCallback((text, tone = 'info') => {
+    if (noticeTimer.current) {
+      clearTimeout(noticeTimer.current)
+      noticeTimer.current = null
+    }
+    setNoticeState(text ? { text, tone } : null)
+    if (text) {
+      noticeTimer.current = setTimeout(() => {
+        noticeTimer.current = null
+        setNoticeState(null)
+      }, 4600)
+    }
+  }, [])
+
+  const flushDeferredSave = useCallback(() => {
+    if (pendingSaveRef.current) {
+      clearTimeout(pendingSaveRef.current)
+      pendingSaveRef.current = null
+    }
+    if (!deferredSaveRef.current) return true
+    deferredSaveRef.current = false
+    const ok = saveState(stateRef.current)
+    if (mountedRef.current) setSaveError(!ok)
+    return ok
+  }, [])
+
+  const scheduleDeferredSave = useCallback(() => {
+    deferredSaveRef.current = true
+    if (pendingSaveRef.current) clearTimeout(pendingSaveRef.current)
+    pendingSaveRef.current = setTimeout(() => {
+      pendingSaveRef.current = null
+      flushDeferredSave()
+    }, DRAFT_SAVE_DELAY)
+  }, [flushDeferredSave])
 
   useEffect(() => {
     mountedRef.current = true
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pagehide', flushDeferredSave)
+    }
     return () => {
       mountedRef.current = false
+      if (typeof window !== 'undefined' && window.removeEventListener) {
+        window.removeEventListener('pagehide', flushDeferredSave)
+      }
       clearHold()
-      if (noticeTimer.current) clearTimeout(noticeTimer.current)
+      if (noticeTimer.current) {
+        clearTimeout(noticeTimer.current)
+        noticeTimer.current = null
+      }
       if (gapTimerRef.current) clearTimeout(gapTimerRef.current)
+      flushDeferredSave()
     }
-  }, [clearHold])
+  }, [clearHold, flushDeferredSave])
 
-  const commit = useCallback((nextOrFn) => {
+  const commit = useCallback((nextOrFn, { defer = false } = {}) => {
     const prev = stateRef.current
     const next = typeof nextOrFn === 'function' ? nextOrFn(prev) : nextOrFn
     stateRef.current = next
     setState(next)
+    if (defer && saveDraft(next.activeRound)) {
+      scheduleDeferredSave()
+      return true
+    }
+    if (pendingSaveRef.current) {
+      clearTimeout(pendingSaveRef.current)
+      pendingSaveRef.current = null
+    }
+    deferredSaveRef.current = false
     const ok = saveState(next)
     setSaveError(!ok)
     return ok
-  }, [])
+  }, [scheduleDeferredSave])
 
   const cancelAudio = useCallback(() => {
     clearHold()
@@ -167,18 +232,26 @@ export function useDictationLab({ autoStart = true } = {}) {
     const index = round.cursor
     const item = round.items[index]
     const prefs = readRhythm()
-    const delay = round.hold?.remaining ?? prefs.delay
-    const replay = round.hold?.replay ?? (prefs.replay === 'always')
-    const deadline = Date.now() + Math.max(0, delay)
+    const resumed = round.hold != null
+    const delay = resumed ? round.hold.remaining : prefs.delay
+    const replay = resumed ? !!round.hold.replay : prefs.replay === 'always'
+    const manual = delay < 0
+    const wall = Date.now()
+    const deadline = manual ? Infinity : holdNow() + Math.max(0, delay)
     clearHold()
     clearTimeout(gapTimerRef.current)
     gapTimerRef.current = null
     item.timerRunning = false
     item.timerStart = null
     item.sounding = false
-    round.hold = { remaining: delay, replay }
+    round.hold = manual
+      ? { remaining: -1, replay }
+      : { remaining: Math.max(0, delay), replay, deadlineAt: wall + Math.max(0, delay) }
     round.feedbackOpen = true
-    const gate = { deadline, timer: null, watchdog: null, voiceDone: false, waiting: waitForClip }
+    const gate = {
+      deadline, timer: null, watchdog: null, voiceDone: false,
+      waiting: true, replay, run: 0,
+    }
     holdRef.current = gate
     commitRound(st, round)
     const valid = () => {
@@ -187,35 +260,79 @@ export function useDictationLab({ autoStart = true } = {}) {
         current.cursor === index && !current.paused && current.stage === 'answering'
     }
     const finish = () => {
-      if (!valid() || delay < 0 || !gate.voiceDone) return
-      const left = deadline - Date.now()
-      if (left > 0) gate.timer = setTimeout(finish, left)
-      else continueAfterWrong()
+      if (!valid() || manual) return
+      const left = gate.deadline - holdNow()
+      if (left > 0) {
+        if (gate.timer == null) {
+          gate.timer = scheduleFeedback(Math.min(2000, Math.ceil(left)), () => {
+            gate.timer = null
+            finish()
+          })
+        }
+        return
+      }
+      if (gate.timer != null) {
+        gate.timer()
+        gate.timer = null
+      }
+      if (gate.voiceDone) continueAfterWrong()
     }
     const done = () => {
       if (!valid() || gate.voiceDone) return
       gate.voiceDone = true
-      clearTimeout(gate.watchdog)
+      if (gate.watchdog) {
+        clearTimeout(gate.watchdog)
+        gate.watchdog = null
+      }
       finish()
     }
-    gate.afterFirst = () => {
+    const playReplay = () => {
       if (!valid()) return
-      gate.waiting = false
-      if (!replay) return done()
-      playFeedback(round.id, index, done)
+      gate.voiceDone = false
+      const run = ++gate.run
+      if (gate.watchdog) clearTimeout(gate.watchdog)
+      gate.watchdog = setTimeout(done, 30000)
+      playFeedback(round.id, index, () => {
+        if (gate.run === run) done()
+      })
     }
-    if (waitForClip || replay) gate.watchdog = setTimeout(done, 30000)
+    gate.afterFirst = () => {
+      if (!valid() || !gate.waiting) return
+      gate.waiting = false
+      if (gate.watchdog) {
+        clearTimeout(gate.watchdog)
+        gate.watchdog = null
+      }
+      if (!gate.replay) return done()
+      playReplay()
+    }
+    gate.replayNow = () => {
+      if (!valid() || gate.waiting) return
+      if (gate.timer != null) {
+        gate.timer()
+        gate.timer = null
+      }
+      gate.replay = true
+      playReplay()
+    }
+    // Arm the hold independently of audio. Only the later completion may advance.
+    finish()
+    if (waitForClip) gate.watchdog = setTimeout(done, 30000)
     if (!waitForClip) gate.afterFirst()
   }
 
   function replayHeld() {
     const st = stateRef.current
     const r = st.activeRound
-    if (!r?.hold || r.paused || holdRef.current?.waiting) return
+    const gate = holdRef.current
+    if (!r?.hold || r.paused || !gate || gate.waiting) return
+    const idx = r.cursor
+    const item = r.items[idx]
+    if (!item || item.resolved) return
     const round = copyRound(r)
-    const remaining = r.hold.remaining < 0 ? -1 : Math.max(0, (holdRef.current?.deadline ?? Date.now()) - Date.now())
-    round.hold = { remaining, replay: true }
-    holdAnswer(st, round)
+    round.hold = { ...r.hold, replay: true }
+    commitRound(st, round)
+    gate.replayNow()
   }
 
   function playFeedback(roundId, index, done) {
@@ -285,7 +402,7 @@ export function useDictationLab({ autoStart = true } = {}) {
         if (!alive(token, roundId, index)) return
         const s2 = stateRef.current
         const r2 = s2.activeRound
-        if (!r2) return
+        if (!r2 || r2.hold) return
         const round = copyRound(r2)
         const item = round.items[index]
         if (!item || item.resolved) return
@@ -305,12 +422,20 @@ export function useDictationLab({ autoStart = true } = {}) {
       },
       onEnd: () => {
         if (!alive(token, roundId, index)) return
-        if (holdRef.current?.waiting) return holdRef.current.afterFirst()
+        const held = holdRef.current
+        if (held) {
+          if (held.waiting) held.afterFirst()
+          return
+        }
         afterPlayEnd(roundId, index, token, manual)
       },
       onError: reason => {
         if (!alive(token, roundId, index)) return
-        if (holdRef.current?.waiting) return holdRef.current.afterFirst()
+        const held = holdRef.current
+        if (held) {
+          if (held.waiting) held.afterFirst()
+          return
+        }
         handleAudioError(roundId, index, reason)
       },
     })
@@ -360,6 +485,7 @@ export function useDictationLab({ autoStart = true } = {}) {
     const st = stateRef.current
     const round0 = st.activeRound
     if (!round0 || round0.id !== roundId || round0.stage !== 'answering' || round0.paused || round0.cursor !== index) return
+    clearNotice()
     cancelAudio()
     const round = copyRound(round0)
     const item = round.items[index]
@@ -427,7 +553,6 @@ export function useDictationLab({ autoStart = true } = {}) {
     round.feedbackOpen = false
     commitRound(st, round)
     setNow(at)
-    notify('时间到：已保留你的输入。可以继续盲写，或点「看答案」。', 'warn')
   }
 
   function tick() {
@@ -624,8 +749,9 @@ export function useDictationLab({ autoStart = true } = {}) {
     const item0 = round0.items[idx]
     if (!item0 || item0.resolved) return
     const at = Date.now()
-    const round = copyRound(round0)
-    const item = round.items[idx]
+    const round = { ...round0, items: round0.items.slice() }
+    const item = { ...round.items[idx] }
+    round.items[idx] = item
     const prev = item.draft
     if (value !== prev) {
       if (item.firstAnswer === null && !composing) {
@@ -666,7 +792,7 @@ export function useDictationLab({ autoStart = true } = {}) {
         return holdAnswer(st, round, !!item0.sounding)
       }
     }
-    commitRound(st, round)
+    commit({ ...st, activeRound: round }, { defer: true })
   }
 
   // ── pause / preview / manual replay ──────────────────────────────────────
@@ -706,8 +832,9 @@ export function useDictationLab({ autoStart = true } = {}) {
     round.paused = true
     round.pauseReason = 'preview'
     if (round.hold && holdRef.current && round.hold.remaining >= 0) {
-      round.hold = { ...round.hold, remaining: Math.max(0, holdRef.current.deadline - at),
+      round.hold = { ...round.hold, remaining: Math.max(0, holdRef.current.deadline - holdNow()),
         replay: round.hold.replay && !holdRef.current.voiceDone }
+      delete round.hold.deadlineAt
     }
     cancelAudio()
     commitRound(st, round)
@@ -1303,10 +1430,16 @@ export function useDictationLab({ autoStart = true } = {}) {
 
   function resetAll() {
     cancelAudio()
+    if (pendingSaveRef.current) {
+      clearTimeout(pendingSaveRef.current)
+      pendingSaveRef.current = null
+    }
+    deferredSaveRef.current = false
     const fresh = freshState()
     stateRef.current = fresh
     setState(fresh)
     try {
+      clearDraft()
       localStorage.removeItem(STORAGE_KEY)
     } catch {
       /* ignore */
@@ -1341,6 +1474,10 @@ export function useDictationLab({ autoStart = true } = {}) {
       item.timerRunning = false
       item.timerStart = null
     }
+    if (round.hold && round.hold.remaining >= 0 && Number.isFinite(round.hold.deadlineAt)) {
+      round.hold = { ...round.hold, remaining: Math.max(0, round.hold.deadlineAt - Date.now()) }
+      delete round.hold.deadlineAt
+    }
     round.paused = !!round.hold
     round.pauseReason = round.hold ? 'feedback' : ''
     commit({ ...st, activeRound: round })
@@ -1366,7 +1503,7 @@ export function useDictationLab({ autoStart = true } = {}) {
     state, settings: state.settings, activeRound, now, notice, saveError,
     audioSource: speech.source, offline: speech.offline, supported: speech.supported, voices: speech.voices, accentCounts,
     elapsedOf,
-    notify, clearNotice: () => setNoticeState(null), retrySave, stopAudio: cancelAudio, stopAudioToken,
+    notify, clearNotice, retrySave, stopAudio: cancelAudio, stopAudioToken,
     submitEnter, changeDraft, skipCurrent, continueAfterWrong, revealAnswer,
     replayCurrent, previewFromRound, playOne, resumeCurrent, retryWithAccent, setReplays,
     settleActive, resumePartial, endAndSave,

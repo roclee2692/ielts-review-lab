@@ -7,6 +7,38 @@ import {
 } from './core.js'
 
 export const STORAGE_KEY = 'irl-dictation-lab-v1'
+const DRAFT_KEY = 'irl-dictation-lab-draft-v1'
+
+// Keep the final keystroke recoverable without serialising the entire history
+// on every input. A draft can only amend the exact same unresolved question.
+export function saveDraft(round) {
+  const item = round?.items?.[round.cursor]
+  if (!item || round.stage !== 'answering' || item.resolved || round.hold) return false
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      id: round.id, cursor: round.cursor, wordId: item.wordId, firstAnswer: item.firstAnswer,
+      draft: item.draft, edits: item.edits, firstKeyMs: item.firstKeyMs,
+    }))
+    return true
+  } catch { return false }
+}
+
+export function clearDraft() {
+  try { localStorage.removeItem(DRAFT_KEY) } catch { /* The checkpoint remains authoritative. */ }
+}
+
+function recoverDraft(round) {
+  const item = round?.items?.[round.cursor]
+  if (!item || round.stage !== 'answering' || item.resolved || round.hold) return
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null')
+    if (!d || d.id !== round.id || d.cursor !== round.cursor || d.wordId !== item.wordId ||
+        d.firstAnswer !== item.firstAnswer || typeof d.draft !== 'string') return
+    item.draft = d.draft
+    if (Number.isSafeInteger(d.edits) && d.edits >= 0) item.edits = d.edits
+    if (Number.isFinite(d.firstKeyMs) && d.firstKeyMs >= 0) item.firstKeyMs = d.firstKeyMs
+  } catch { /* Ignore malformed drafts without discarding the saved history. */ }
+}
 
 export const clone = value => (value == null ? value : JSON.parse(JSON.stringify(value)))
 
@@ -54,7 +86,9 @@ export function normalizeState(raw) {
 export function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    return normalizeState(raw ? JSON.parse(raw) : null)
+    const state = normalizeState(raw ? JSON.parse(raw) : null)
+    recoverDraft(state.activeRound)
+    return state
   } catch {
     return freshState()
   }
@@ -64,6 +98,7 @@ export function loadState() {
 export function saveState(state) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    clearDraft()
     return true
   } catch {
     return false

@@ -61,13 +61,20 @@ describe('RoundHistory', () => {
     expect(options).toHaveLength(2)
     expect(options[0].textContent).toMatch(/^第 2 轮 · 练习 · .* · 3 词$/)
     expect(screen.getByText('中:cat')).toBeTruthy()
-    expect(within(screen.getByText('dog').closest('tr')).getByText('未答')).toBeTruthy()
-    expect(within(screen.getByText('egg').closest('tr')).getByText('未答')).toBeTruthy()
+    const dogRow = screen.getByLabelText('选择 dog').closest('tr')
+    expect(within(dogRow).getByText('跳过')).toBeTruthy()
+    expect(within(dogRow).queryByText('未答')).toBeNull()
+    const eggRow = screen.getByLabelText('选择第 3 个未练词').closest('tr')
+    expect(within(eggRow).getByText('未练')).toBeTruthy()
+    expect(within(eggRow).queryByText('未答')).toBeNull()
+    expect(screen.queryByText('egg')).toBeNull()
+    expect(screen.queryByText('中:egg')).toBeNull()
 
     fireEvent.change(select, { target: { value: options[1].value } })
     expect(screen.getByText('中:apple')).toBeTruthy()
     const berryRow = screen.getByLabelText('选择 berry').closest('tr')
     expect(within(berryRow).getByText('订正')).toBeTruthy()
+    expect(within(berryRow).getByText('berrry')).toBeTruthy()
     expect(within(berryRow).getByText('中:berry')).toBeTruthy()
     const details = [...container.querySelectorAll('details')]
     expect(details.length).toBeGreaterThan(0)
@@ -81,7 +88,7 @@ describe('RoundHistory', () => {
     expect(within(screen.getByLabelText('选择历史轮次')).getAllByRole('option')).toHaveLength(1)
   })
 
-  it('reads legacy rows/runs via offsets and optional keyboard history, keeping unsubmitted originals as 未答', () => {
+  it('reads legacy rows/runs via offsets and optional keyboard history, masking unsubmitted originals as 未练', () => {
     localStorage.setItem('irl-speed-dictation-v1', JSON.stringify({
       rows: [
         { id: 'apple', word: 'apple', correct: true, value: 'apple', plays: 1, first: 500, finish: 1200, limit: 7000, edits: 0, at: 1001, mode: '练习' },
@@ -119,8 +126,13 @@ describe('RoundHistory', () => {
     ])
     fireEvent.change(select, { target: { value: options[1].value } })
 
-    const dateRow = screen.getByLabelText('选择 date').closest('tr')
-    expect(within(dateRow).getByText('未答')).toBeTruthy()
+    expect(screen.getByTestId('listen').textContent).toBe('apple|berry|cherry@0.8')
+    expect(screen.queryByLabelText('选择 date')).toBeNull()
+    expect(screen.queryByText('date')).toBeNull()
+    expect(screen.queryByText('中:date')).toBeNull()
+    const dateRow = screen.getByLabelText('选择第 4 个未练词').closest('tr')
+    expect(within(dateRow).getByText('未练')).toBeTruthy()
+    expect(within(dateRow).queryByText('未答')).toBeNull()
     expect(within(dateRow).getAllByText('—').length).toBeGreaterThan(0)
     expect(within(screen.getByLabelText('选择 berry').closest('tr')).getByText('错')).toBeTruthy()
     expect(within(screen.getByLabelText('选择 cherry').closest('tr')).getByText('超时')).toBeTruthy()
@@ -158,8 +170,9 @@ describe('RoundHistory', () => {
     const onStart = vi.fn()
     renderHistory(labWith([], null, 0.85), onStart)
 
-    expect(screen.getByTestId('listen').textContent).toBe('apple|berry|cherry|date@0.85')
+    expect(screen.getByTestId('listen').textContent).toBe('apple|berry|cherry@0.85')
     expect(screen.getAllByTestId('accents').map(el=>el.textContent)).toContain('apple@0.85')
+    expect(screen.queryByRole('button', { name: '只练跳过' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: /^错词/ }))
     expect(screen.queryByText('date')).toBeNull()
@@ -186,10 +199,11 @@ describe('RoundHistory', () => {
     ], '练习')
 
     fireEvent.click(screen.getByRole('button', { name: /^全部/ }))
-    fireEvent.click(screen.getByLabelText('选择 date'))
+    fireEvent.click(screen.getByLabelText('选择第 4 个未练词'))
     fireEvent.click(screen.getAllByLabelText('选择 apple')[0])
-    expect(screen.getByTestId('listen').textContent).toBe('apple|date@0.85')
+    expect(screen.getByTestId('listen').textContent).toBe('apple@0.85')
     expect(screen.getAllByTestId('accents').map(el=>el.textContent)).toContain('apple@0.85')
+    expect(screen.getByText('已勾选 2 词')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '测试' }))
     fireEvent.click(screen.getByRole('button', { name: '勾选重练' }))
     expect(onStart).toHaveBeenLastCalledWith([
@@ -200,5 +214,117 @@ describe('RoundHistory', () => {
     fireEvent.click(screen.getByRole('button', { name: '连续' }))
     fireEvent.click(screen.getByRole('button', { name: '原组再练' }))
     expect(onStart).toHaveBeenLastCalledWith(expect.any(Array), '连续')
+  })
+
+  it('distinguishes skip from errors, keeps the first wrong, and offers 只练跳过 only when needed', () => {
+    const correctItems = Array.from({ length: 8 }, (_, index) => {
+      const word = `word${index + 1}`
+      return {
+        wordId: word,
+        word,
+        resolved: true,
+        firstCorrect: true,
+        firstAnswer: word,
+        plays: 1,
+        answerMs: 1000,
+        budgetMs: 7000,
+      }
+    })
+    const items = [
+      ...correctItems,
+      {
+        wordId: 'wrongfix',
+        word: 'wrongfix',
+        resolved: true,
+        firstCorrect: false,
+        corrected: true,
+        firstAnswer: 'wrngfix',
+        plays: 1,
+        answerMs: 2000,
+        budgetMs: 7000,
+      },
+      {
+        wordId: 'skippedword',
+        word: 'skippedword',
+        resolved: true,
+        firstCorrect: false,
+        skipped: true,
+        firstAnswer: '',
+        skippedDraft: '',
+        plays: 0,
+        answerMs: 0,
+        budgetMs: 7000,
+      },
+    ]
+    const onStart = vi.fn()
+    renderHistory(labWith([round('r10', 10, Date.UTC(2025, 4, 1, 8, 0), items)], null, 0.85), onStart)
+
+    const meta = document.querySelector('.rh-meta')
+    expect(meta.textContent).toContain('已练 9 / 10')
+    expect(meta.textContent).toContain('错词 1')
+    expect(meta.textContent).toContain('跳过 1')
+    expect(meta.textContent).toContain('超时 0')
+    expect(screen.queryByText('未答')).toBeNull()
+    expect(screen.getByRole('button', { name: /^错词/ }).textContent).toBe('错词1')
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+    const fixedRow = screen.getByLabelText('选择 wrongfix').closest('tr')
+    expect(within(fixedRow).getByText('订正')).toBeTruthy()
+    expect(within(fixedRow).getByText('wrngfix')).toBeTruthy()
+    expect(fixedRow.textContent).toContain('→')
+
+    const skippedRow = screen.getByLabelText('选择 skippedword').closest('tr')
+    expect(within(skippedRow).getByText('跳过')).toBeTruthy()
+    expect(within(skippedRow).queryByText('未答')).toBeNull()
+    expect(skippedRow.getAttribute('data-result')).toBe('跳过')
+
+    fireEvent.click(screen.getByRole('button', { name: /^错词/ }))
+    expect(screen.queryByLabelText('选择 skippedword')).toBeNull()
+    expect(screen.getByLabelText('选择 wrongfix')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '只练错词' }))
+    expect(onStart).toHaveBeenLastCalledWith([
+      { id: 'wrongfix', word: 'wrongfix', meaning: '中:wrongfix', category: '' },
+    ], '练习')
+    fireEvent.click(screen.getByRole('button', { name: '只练跳过' }))
+    expect(onStart).toHaveBeenLastCalledWith([
+      { id: 'skippedword', word: 'skippedword', meaning: '中:skippedword', category: '' },
+    ], '练习')
+  })
+
+  it('shows submitted progress and masks untouched words in a partial round while preserving 原组再练', () => {
+    const items = Array.from({ length: 109 }, (_, index) => {
+      const word = `word${index + 1}`
+      if (index === 0) {
+        return { wordId: word, word, resolved: true, firstCorrect: true, firstAnswer: word, plays: 1, answerMs: 800, budgetMs: 7000 }
+      }
+      if (index === 1) {
+        return { wordId: word, word, resolved: true, firstCorrect: false, firstAnswer: `${word}-bad`, plays: 1, answerMs: 1500, budgetMs: 7000 }
+      }
+      return { wordId: word, word, resolved: false, draft: index === 2 ? 'leaked' : '', plays: 1, budgetMs: 7000 }
+    })
+    const onStart = vi.fn()
+    renderHistory(labWith([round('r4', 4, Date.UTC(2025, 5, 1, 8, 0), items)], null, 0.9), onStart)
+
+    const meta = document.querySelector('.rh-meta')
+    expect(meta.textContent).toContain('已练 2 / 109')
+    expect(meta.textContent).toContain('未练 107')
+    expect(meta.textContent).toContain('跳过 0')
+    expect(screen.queryByText('未答')).toBeNull()
+    expect(screen.queryByText('word3')).toBeNull()
+    expect(screen.queryByText('中:word3')).toBeNull()
+    expect(screen.queryByLabelText('选择 word3')).toBeNull()
+    expect(screen.getByLabelText('选择第 3 个未练词')).toBeTruthy()
+    expect(screen.getByTestId('listen').textContent).toBe('word1|word2@0.9')
+    expect(screen.getByRole('table', { name: '第 4 轮 · 练习 历史记录' })).toBeTruthy()
+    expect(screen.getAllByRole('columnheader')).toHaveLength(6)
+    expect(screen.getAllByRole('checkbox').every(box => !!box.getAttribute('aria-label'))).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '原组再练' }))
+    const lastCall = onStart.mock.calls[onStart.mock.calls.length - 1]
+    expect(lastCall[1]).toBe('练习')
+    expect(lastCall[0]).toHaveLength(109)
+    expect(lastCall[0][0].word).toBe('word1')
+    expect(lastCall[0][2].word).toBe('word3')
+    expect(lastCall[0][108].word).toBe('word109')
   })
 })

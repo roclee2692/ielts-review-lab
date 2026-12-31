@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ACCENTS, diffParts } from './core.js'
+import { ACCENTS } from './core.js'
+import WordDiff from './WordDiff.jsx'
 import { WORD_BY_ID } from './data.js'
 import { meaningFor } from './meaning.js'
 import { RhythmControls } from './Rhythm.jsx'
@@ -15,21 +16,6 @@ function loadLayout() {
   } catch {
     return 'list'
   }
-}
-
-function DiffVisual({ word, typed, ariaLabel }) {
-  const d = diffParts(word, typed)
-  return (
-    <span className="dlab-diff" aria-label={ariaLabel || `正确拼写 ${word}`}>
-      <span className="dlab-diff-same">{d.left}</span>
-      <span className="dlab-diff-change">
-        <span className="dlab-diff-got">{d.got || '∅'}</span>
-        <span className="dlab-diff-arrow"> → </span>
-        <span className="dlab-diff-want">{d.want}</span>
-      </span>
-      <span className="dlab-diff-same">{d.right}</span>
-    </span>
-  )
 }
 
 function accentCfg(item, round, settings) {
@@ -177,6 +163,9 @@ export default function RoundView({ lab }) {
   const currentRowRef = useRef(null)
   const awayRef = useRef(false)
   const scrollGuardRef = useRef(0)
+  const roundRef = useRef(null)
+  const bottomBarRef = useRef(null)
+  const selectedWrongRef = useRef(null)
 
   const index = round.cursor
   const item = round.items[index]
@@ -201,6 +190,9 @@ export default function RoundView({ lab }) {
   const pct = item ? Math.min(1, elapsed / item.budgetMs) : 0
   const timeoutOpen = openAnswer && !hold && !isTest && item.expired && !item.revealed && !item.firstCorrect
   const currentMeaning = item && showMeanings ? meaningFor(item.word, item.meaning) : ''
+  const wrongFeedbackKey = item && openAnswer && !hold && !isTest && !timeoutOpen && !item.firstCorrect && !item.resolved
+    ? `${round.id}:${round.cursor}`
+    : null
 
   // Reset transient UI when the round or question changes.
   useEffect(() => {
@@ -225,6 +217,9 @@ export default function RoundView({ lab }) {
   }, [layout, round.id])
 
   useLayoutEffect(() => {
+    const bar = bottomBarRef.current
+    const clear = Math.ceil((bar?.getBoundingClientRect?.().height || 0) + 16)
+    roundRef.current?.style.setProperty('--dlab-bottom-clear', `${clear}px`)
     if (layout !== 'list') {
       awayRef.current = false
       setAway(false)
@@ -234,16 +229,38 @@ export default function RoundView({ lab }) {
     const el = currentRowRef.current
     if (!el) return
     const rect = el.getBoundingClientRect()
-    if (rect.top >= 106 && rect.bottom <= window.innerHeight - 76) return
+    if (rect.top >= 106 && rect.bottom <= window.innerHeight - Math.max(76, clear)) return
     scrollGuardRef.current = Date.now() + 650
     el.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
-  }, [round.cursor, round.id, layout])
+  }, [round.cursor, round.id, layout, feedbackOpen])
+
+  useLayoutEffect(() => {
+    const bar = bottomBarRef.current
+    const root = roundRef.current
+    if (!bar || !root || typeof ResizeObserver === 'undefined') return undefined
+    const sync = () => root.style.setProperty('--dlab-bottom-clear', `${Math.ceil(bar.getBoundingClientRect().height + 16)}px`)
+    sync()
+    const observer = new ResizeObserver(sync)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [])
 
   useLayoutEffect(() => {
     if (paused || waitingResume) return
     if (layout === 'list' && awayRef.current) return
     inputRef.current?.focus({ preventScroll: true })
   }, [round.cursor, round.id, paused, waitingResume, layout, item?.revealed])
+
+  useLayoutEffect(() => {
+    if (!wrongFeedbackKey || paused || waitingResume) return
+    if (selectedWrongRef.current === wrongFeedbackKey) return
+    selectedWrongRef.current = wrongFeedbackKey
+    if (composingRef.current || composing) return
+    const input = inputRef.current
+    if (!input || input.disabled || input.readOnly) return
+    input.focus({ preventScroll: true })
+    input.select()
+  }, [wrongFeedbackKey, composing, paused, waitingResume])
 
   const changeLayout = next => {
     if (next === layout) return
@@ -414,11 +431,11 @@ export default function RoundView({ lab }) {
             ) : (
               <>
                 <div className="dlab-feedback-line">
-                  <DiffVisual word={item.word} typed={item.firstAnswer} />
+                  <WordDiff word={item.word} typed={item.firstAnswer} />
                   {currentMeaning && <span className="dlab-meaning">{currentMeaning}</span>}
                 </div>
                 <p className="dlab-feedback-note">
-                  {item.expired || item.revealed ? '已看答案，本题首答锁定；订正记为「已订正」。' : '听错了？对照高亮，在输入框改成正确拼写会自动继续；或直接「继续」。'}
+                  {item.expired || item.revealed ? '已看答案，本题首答锁定；订正记为「已订正」。' : '对照高亮，改成正确拼写会自动继续；或按「继续」。'}
                 </p>
               </>
             )}
@@ -526,7 +543,7 @@ export default function RoundView({ lab }) {
   )
 
   return (
-    <section className={`dlab-round dlab-layout-${layout}`} aria-label={`第 ${round.no} 轮听写`}>
+    <section ref={roundRef} className={`dlab-round dlab-layout-${layout}`} aria-label={`第 ${round.no} 轮听写`}>
       <header className="dlab-topbar">
         <div className="dlab-topbar-left">
           <h1 className="dlab-round-chip">第 {round.no} 轮</h1>
@@ -638,7 +655,7 @@ export default function RoundView({ lab }) {
         </button>
       )}
 
-      <footer className="dlab-bottombar" aria-label="本轮播放与键盘设置">
+      <footer ref={bottomBarRef} className="dlab-bottombar" aria-label="本轮播放与键盘设置">
         <label className="dlab-bottom-field">
           <span>每词播放</span>
           <select

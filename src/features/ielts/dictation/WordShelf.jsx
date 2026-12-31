@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { norm, parseWordList } from './core.js'
 import { bankEntries } from './store.js'
 import { legacyData } from './LegacyView.jsx'
@@ -76,6 +76,24 @@ function normalizePersonal(rows) {
   return out
 }
 
+function normalizeShelfWords(raw) {
+  const out = []
+  const seen = new Set()
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const word = typeof item === 'string'
+      ? item
+      : item && typeof item === 'object'
+        ? String(item.word ?? item.say ?? item.id ?? '')
+        : ''
+    const trimmed = word.trim()
+    const id = norm(trimmed)
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(trimmed)
+  }
+  return out
+}
+
 function firstLetter(word) {
   return String(word || '').trim().charAt(0).toUpperCase()
 }
@@ -122,6 +140,8 @@ function buildShelfEntries(state, personalRows, local, reviewWords) {
     if (id) customIds.add(id)
   }
   for (const entry of bank) if (entry.custom) customIds.add(norm(entry.word))
+  const shelfWords = normalizeShelfWords(scheduledState.settings?.shelfWords)
+  const shelfIds = new Set(shelfWords.map(word => norm(word)).filter(Boolean))
 
   let legacy = { entries: [], rows: [], runs: [] }
   try { legacy = legacyData(personalRows, local.log, local.known) || legacy } catch { legacy = { entries: [], rows: [], runs: [] } }
@@ -196,6 +216,13 @@ function buildShelfEntries(state, personalRows, local, reviewWords) {
       prior.note ||= entry.note
     } else addRow(entry, { common: !entry.custom })
   }
+  for (const word of shelfWords) {
+    const id = norm(word)
+    if (!id) continue
+    const prior = map.get(id)
+    if (prior) prior.shelf = true
+    else addRow({ word }, { shelf: true })
+  }
   // A saved round can contain an imported word that is absent from the current bank.
   for (const round of state.rounds || []) {
     for (const attempt of round.items || []) {
@@ -236,6 +263,7 @@ function buildShelfEntries(state, personalRows, local, reviewWords) {
       excluded: !!(state.quarantine?.[key] || state.words?.[key]?.paused || state.words?.[key]?.removed),
       legacy: entry.legacy || legacyIds.has(key),
       custom: !!(entry.custom || customIds.has(key)),
+      shelf: !!(entry.shelf || entry.custom || customIds.has(key) || shelfIds.has(key)),
       favorite: favorites.has(key),
       due: !!(entry.due || dueIds.has(key)),
       ai: !!(entry.ai || aiIds.has(key)),
@@ -285,6 +313,9 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
   const [pasteText, setPasteText] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [meaningDraft, setMeaningDraft] = useState('')
+  const listRef = useRef(null)
+  const importRef = useRef(null)
+  const [addStatus, setAddStatus] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -318,7 +349,7 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
       if (source === 'common' && !entry.common) return false
       if (source === 'personal' && !entry.personal) return false
       if (source === 'legacy' && !entry.legacy) return false
-      if (source === 'custom' && !entry.custom) return false
+      if (source === 'custom' && !entry.shelf) return false
       if (source === 'favorites' && !entry.favorite && !favorites.has(entry.id)) return false
       if (source === 'due' && !entry.due) return false
       if (source === 'ai' && !entry.ai) return false
@@ -336,10 +367,6 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
     const picked = entries.filter(entry => selected.has(entry.id))
     return orderEntries(picked, order, shuffleSeed)
   }, [entries, selected, order, shuffleSeed])
-  const listenEntries = useMemo(
-    () => (selectedEntries.length ? selectedEntries : ordered),
-    [selectedEntries, ordered],
-  )
   const trainEntries = useMemo(() => {
     const eligible = (selectedEntries.length ? selectedEntries : ordered).filter(entry => !entry.excluded)
     return selectedEntries.length || count === 'all' ? eligible : eligible.slice(0, Number(count) || 10)
@@ -355,6 +382,10 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage)
   }, [page, currentPage])
+
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0
+  }, [currentPage])
 
   useEffect(() => {
     if (typeof remember !== 'function') return
@@ -374,8 +405,12 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
   const allResultsSelected = filtered.length > 0 && filtered.every(entry => selected.has(entry.id))
   const hasActiveFilter = source !== 'all' || letter !== '' || query.trim() !== ''
 
+  const scrollListTop = () => {
+    if (listRef.current) listRef.current.scrollTop = 0
+  }
   const resetPage = () => {
     setPage(1)
+    scrollListTop()
     // An explicit change of scope must not drill hidden selections.
     setSelected(new Set())
   }
@@ -408,14 +443,34 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
 
   const addCustomWords = () => {
     const parsed = parseWordList(pasteText)
-    const words = parsed.words.map(item => item.word)
-    if (!words.length) return
-    lab?.importCustomWords?.(words)
+    if (!parsed.words.length) return
+    const existingIds = new Set(entries.map(entry => entry.id))
+    const existingCount = parsed.words.filter(item => existingIds.has(item.key)).length
+    const novelWords = parsed.words.filter(item => !existingIds.has(item.key)).map(item => item.word)
+    const currentShelf = normalizeShelfWords(lab?.state?.settings?.shelfWords ?? settings.shelfWords)
+    const nextShelf = normalizeShelfWords([...currentShelf, ...parsed.words.map(item => item.word)])
+    lab?.updateSettings?.({ shelfWords: nextShelf })
+    let imported = 0
+    if (novelWords.length && typeof lab?.importCustomWords === 'function') {
+      const returned = lab.importCustomWords(novelWords)
+      const count = Number(returned)
+      imported = Number.isFinite(count) ? Math.max(0, count) : novelWords.length
+    }
+    const duplicateCount = Math.max(0, parsed.total - parsed.words.length)
+    const message = `已加入自选词：新增导入 ${imported} 个，已有 ${existingCount} 个直接加入${duplicateCount ? `，重复 ${duplicateCount} 个已忽略` : ''}。`
+    if (typeof lab?.notify === 'function') {
+      setAddStatus('')
+      lab.notify(message, 'success')
+    } else {
+      setAddStatus(message)
+    }
     setPasteText('')
+    if (importRef.current) importRef.current.open = false
     setSource('custom')
     setQuery('')
     setLetter('')
-    resetPage()
+    setPage(1)
+    scrollListTop()
   }
 
   const beginMeaning = entry => {
@@ -444,7 +499,7 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
         <label className="ws-field">
           <span className="ws-label">来源</span>
           <select aria-label="来源" value={source} onChange={event => { setSource(event.target.value); resetPage() }}>
-            {SOURCES.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id === 'all' ? entries.length : entries.filter(row => item.id === 'favorites' ? row.favorite : row[item.id]).length}</option>)}
+            {SOURCES.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id === 'all' ? entries.length : entries.filter(row => item.id === 'favorites' ? row.favorite : item.id === 'custom' ? row.shelf : row[item.id]).length}</option>)}
           </select>
         </label>
         <label className="ws-field ws-letter">
@@ -504,7 +559,7 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
         </button>
       </div>
 
-      <details className="ws-import"><summary>＋ 添加单词</summary><div className="ws-add">
+      <details className="ws-import" ref={importRef}><summary>＋ 添加单词</summary><div className="ws-add">
         <textarea
           className="ws-paste"
           rows={1}
@@ -530,9 +585,10 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
         )}
         {personalStatus.loading && <span className="ws-status">正在读取个人词表…</span>}
         {personalStatus.error && <span className="ws-status" role="status">{personalStatus.error}</span>}
+        {addStatus && <span className="ws-status ws-import-status" role="status">{addStatus}</span>}
       </div>
 
-      <ListenBar entries={listenEntries} rate={rate} />
+      <ListenBar entries={trainEntries} rate={rate} />
 
       {!pageEntries.length ? (
         <div className="ws-empty" role="status">
@@ -540,7 +596,7 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
           {hasActiveFilter && <button type="button" className="ws-btn" onClick={clearFilters}>清空筛选</button>}
         </div>
       ) : (
-        <ul className="ws-list">
+        <ul className="ws-list" ref={listRef}>
           {pageEntries.map(entry => (
             <li className="ws-row" key={entry.id} data-selected={selected.has(entry.id)}>
               <input
@@ -599,9 +655,9 @@ export default function WordShelf({ lab, onStart, onPage, initial, remember, rev
       )}
 
       <div className="ws-pager" aria-label="分页">
-        <button type="button" className="ws-btn ghost" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>上一页</button>
+        <button type="button" className="ws-btn ghost" disabled={currentPage <= 1} onClick={() => { setPage(currentPage - 1); scrollListTop() }}>上一页</button>
         <span className="ws-page-no">第 {currentPage} / {totalPages} 页</span>
-        <button type="button" className="ws-btn ghost" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>下一页</button>
+        <button type="button" className="ws-btn ghost" disabled={currentPage >= totalPages} onClick={() => { setPage(currentPage + 1); scrollListTop() }}>下一页</button>
       </div>
     </section>
   )

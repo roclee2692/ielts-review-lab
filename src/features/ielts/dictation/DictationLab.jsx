@@ -3,7 +3,7 @@ import { useIelts } from '../context/IeltsContext.jsx'
 import { reviewTerms } from '../domain/bulkReview.js'
 import ClassicDictationPage from '../pages/ClassicDictationPage.jsx'
 import SpeedDictation from '../pages/SpeedDictation.jsx'
-import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
+import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useDictationLab } from './useDictationLab.js'
 import { accentVoices } from './audio.js'
@@ -48,11 +48,13 @@ export default function DictationLab() {
   })
   const shelfSeedRef = useRef(shelfSeed)
   const menuRef = useRef(null)
+  const deskRef = useRef(null)
   const speedSeqRef = useRef(0)
 
   const active = lab.activeRound
   const live = active?.stage === 'answering'
   const settled = !!active && !live
+  const preserveListPosition = live && active.cursor > 0
   const accent = ACCENTS.some(item => item.value === lab.settings?.accent) ? lab.settings.accent : 'en-US'
   const rate = Number.isFinite(Number(lab.settings?.rate)) ? Number(lab.settings.rate) : 1
   const voiceName = (() => {
@@ -87,20 +89,36 @@ export default function DictationLab() {
     }
   }, [menuOpen])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === 'undefined') return undefined
     const cls = 'desk-dictation-live'
     document.body.classList.toggle(cls, live || speedLive)
     return () => document.body.classList.remove(cls)
   }, [live, speedLive])
 
+  useLayoutEffect(() => {
+    // The app shell owns scrolling. A long round must not leave the next
+    // screen scrolled past the toolbar. Preserve a restored list's current row.
+    if (preserveListPosition) return
+    let owner = deskRef.current?.parentElement
+    while (owner) {
+      if (owner.scrollTop > 0) owner.scrollTop = 0
+      owner = owner.parentElement
+    }
+  }, [homeTab, panel, live, settled, speedLive, speedLaunch?.key, preserveListPosition])
+
   useEffect(() => {
-    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' })
-  }, [homeTab, panel, live, settled, speedLaunch?.key])
+    if (live) {
+      setPanel(null)
+      // Ending an unanswered redo must lead to the shelf with its resume action.
+      setHomeTab('shelf')
+    }
+  }, [live])
 
   const goHome = useCallback(tab => {
     silence()
     if (lab.activeRound?.stage === 'settled') lab.endAndSave?.()
+    lab.clearNotice?.()
     setPanel(null)
     setSpeedLaunch(null)
     setSpeedLive(false)
@@ -114,22 +132,25 @@ export default function DictationLab() {
     setSpeedLive(false)
     setResumeSpeed(readSpeedCheckpoint())
     if (lab.activeRound?.stage === 'settled') lab.endAndSave()
+    lab.clearNotice?.()
     setPanel(next || null)
   }, [lab, silence])
 
   const handleTab = useCallback(tab => {
     if (!tab || tab === 'train') {
+      lab.clearNotice?.()
       setPanel(null)
       return
     }
     openPanel(tab)
-  }, [openPanel])
+  }, [lab, openPanel])
 
   const handleShelfPage = useCallback(page => {
     if (page !== 'due') return
     silence()
+    lab.clearNotice?.()
     navigate('/ielts/dictation?drill=due')
-  }, [navigate, silence])
+  }, [lab, navigate, silence])
 
   const rememberShelf = useCallback(snapshot => {
     shelfSeedRef.current = snapshot
@@ -140,6 +161,7 @@ export default function DictationLab() {
   const handleStart = useCallback((entries, mode) => {
     silence()
     setMenuOpen(false)
+    lab.clearNotice?.()
     const raw = Array.isArray(entries)
       ? entries
       : Array.isArray(entries?.entries)
@@ -191,12 +213,20 @@ export default function DictationLab() {
 
   const handleSpeedLive = useCallback(value => {
     setSpeedLive(!!value)
-  }, [])
+    if (value) lab.clearNotice?.()
+  }, [lab])
 
   const choosePanel = next => {
     closeMenu()
     openPanel(next)
   }
+
+  const notice = lab.notice
+  const suppressSavedNotice = !!notice && lab.saveError && notice.tone === 'success' && /保存/.test(notice.text || '')
+  const visibleNotice = notice && !suppressSavedNotice ? notice : null
+  const inlineNotice = visibleNotice?.tone === 'success' ? visibleNotice : null
+  const toastNotice = visibleNotice && visibleNotice.tone !== 'success' ? visibleNotice : null
+  const dismissNotice = () => { if (lab.notice) lab.clearNotice?.() }
 
   const body = live ? (
     <RoundView lab={lab} />
@@ -246,7 +276,14 @@ export default function DictationLab() {
   )
 
   return (
-    <div className={`dlab desk${live || speedLive ? ' is-live' : ''}`}>
+    <div
+      ref={deskRef}
+      className={`dlab desk${live || speedLive ? ' is-live' : ''}`}
+      onClickCapture={dismissNotice}
+      onKeyDownCapture={dismissNotice}
+      onInputCapture={dismissNotice}
+      onChangeCapture={dismissNotice}
+    >
       {!live && !speedLive && (
         <header className="desk-top">
           <div className="desk-heading">
@@ -265,6 +302,12 @@ export default function DictationLab() {
               onClick={() => goHome('history')}
             >记录</button>
             </nav>
+            {inlineNotice && (
+              <div className="desk-inline-notice" role="status" aria-live="polite">
+                <span title={inlineNotice.text}>{inlineNotice.text}</span>
+                <button type="button" aria-label="关闭提示" onClick={() => lab.clearNotice?.()}>×</button>
+              </div>
+            )}
           </div>
           <div className="desk-controls">
             {!['speed','keys','pronounce'].includes(panel) && <label className="desk-accent">
@@ -327,15 +370,16 @@ export default function DictationLab() {
           <span>{resumeSpeed.mode} · {resumeSpeed.title || resumeSpeed.source} · 第 {resumeSpeed.open[0]?.num ?? Math.min(resumeSpeed.cursor + 1, resumeSpeed.items.length)} / {resumeSpeed.items.length} 词</span>
           <button className="dlab-btn subtle" onClick={() => {
             silence()
+            lab.clearNotice?.()
             setSpeedLaunch({key:'resume-' + resumeSpeed.runAt, launch:{resume:true}})
           }}>继续上次</button>
         </div>
       )}
       <div className="desk-body">{body}</div>
 
-      {lab.notice && (
-        <div className={`dlab-toast tone-${lab.notice.tone || 'info'}`} role="status" aria-live="polite">
-          <span>{lab.notice.text}</span>
+      {toastNotice && (
+        <div className={`dlab-toast tone-${toastNotice.tone || 'info'}`} role="status" aria-live="polite">
+          <span>{toastNotice.text}</span>
           <button type="button" aria-label="关闭提示" onClick={() => lab.clearNotice()}>×</button>
         </div>
       )}

@@ -134,11 +134,16 @@
 
 .ws-link:hover { background: var(--dl-soft); }
 .ws-status { color: var(--dl-sub); }
+.ws-import-status { color: var(--dl-brand); }
 
 .ws-list {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  max-height: min(56vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
 }
 
 .ws-row {

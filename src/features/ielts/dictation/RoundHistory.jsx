@@ -37,7 +37,8 @@ function categoryOf(category, word) {
 }
 
 function deriveResult({ resolved = true, skipped = false, expired = false, correct = false, corrected = false, hadFirstWrong = false }) {
-  if (!resolved || skipped) return '未答'
+  if (skipped) return '跳过'
+  if (!resolved) return '未练'
   if (expired) return '超时'
   if (corrected) return '订正'
   if (correct) return hadFirstWrong ? '订正' : '正确'
@@ -62,8 +63,20 @@ function isWrongRow(row) {
   return row.result === '错' || row.result === '订正'
 }
 
+function isSkipRow(row) {
+  return row.result === '跳过'
+}
+
 function isTimeoutRow(row) {
   return row.result === '超时'
+}
+
+function isUnpracticedRow(row) {
+  return row.result === '未练'
+}
+
+function isSubmittedRow(row) {
+  return row.submitted === true
 }
 
 function labRow(item, round) {
@@ -73,8 +86,8 @@ function labRow(item, round) {
   const expired = !!item.expired
   const correct = item.firstCorrect === true
   const answer = resolved && item.firstAnswer != null ? String(item.firstAnswer) : ''
-  const firstWrong = resolved && !correct && !skipped ? answer : ''
   const corrected = !!item.corrected
+  const firstWrong = resolved && !skipped && (!correct || corrected) ? answer : ''
   const result = deriveResult({ resolved, skipped, expired, correct, corrected, hadFirstWrong: !!firstWrong })
   return {
     id: str(item.wordId) || norm(word),
@@ -86,6 +99,7 @@ function labRow(item, round) {
     answer,
     result,
     resolved,
+    skipped,
     submitted: resolved && !skipped,
     plays: finite(item.plays),
     durationMs: finite(item.answerMs) ?? finite(item.elapsed),
@@ -127,6 +141,7 @@ function speedRow(row, runItem, run) {
     answer,
     result,
     resolved: true,
+    skipped,
     submitted: !skipped,
     plays: finite(row.plays),
     durationMs: finite(row.finish),
@@ -156,8 +171,9 @@ function unsubmittedSpeedRow(runItem, run) {
     correct: null,
     firstWrong: '',
     answer: '',
-    result: '未答',
+    result: '未练',
     resolved: false,
+    skipped: false,
     submitted: false,
     plays: null,
     durationMs: null,
@@ -174,7 +190,7 @@ function keyboardRow(key, entry) {
   const correctCount = Math.max(0, Math.trunc(finite(entry.correct) ?? 0))
   const streak = Math.max(0, Math.trunc(finite(entry.streak) ?? 0))
   const wrongCount = Math.max(0, attempts - correctCount)
-  let result = '未答'
+  let result = '未练'
   if (attempts > 0) result = wrongCount > 0 ? (streak > 0 ? '订正' : '错') : '正确'
   const recordedAt = finite(entry.lastAt)
   return {
@@ -187,6 +203,7 @@ function keyboardRow(key, entry) {
     answer: '',
     result,
     resolved: attempts > 0,
+    skipped: false,
     submitted: attempts > 0,
     plays: null,
     durationMs: null,
@@ -215,7 +232,7 @@ function entriesFromRows(rows) {
 }
 
 function makeGroup({ id, kind, label, at, rows }) {
-  const keyed = rows.map((row, index) => ({ ...row, key: `${id}:${index}` }))
+  const keyed = rows.map((row, index) => ({ ...row, key: `${id}:${index}`, ordinal: index + 1 }))
   return {
     id,
     kind,
@@ -356,9 +373,12 @@ function clockDetails(row) {
 }
 
 function AnswerCell({ row }) {
+  if (row.result === '未练') {
+    return <span className="rh-answer-cell"><span className="rh-muted">—</span></span>
+  }
   const wrong = row.firstWrong || row.answer
   let content
-  if (row.result === '未答' || row.result === '正确') {
+  if (row.result === '正确' || row.result === '跳过') {
     content = <span className="rh-muted">{row.answer || '—'}</span>
   } else if (row.result === '订正') {
     content = <span><span className="rh-wrong">{wrong || '—'}</span><span className="rh-arrow"> → </span><span className="rh-right">{row.word}</span></span>
@@ -413,6 +433,9 @@ export default function RoundHistory({ lab, onStart }) {
 
   const activeGroup = groups.find(group => group.id === groupId) || groups[0] || null
   const activeRows = activeGroup?.rows || []
+  const submittedCount = activeRows.filter(isSubmittedRow).length
+  const skippedCount = activeRows.filter(isSkipRow).length
+  const unpracticedCount = activeRows.filter(isUnpracticedRow).length
   const counts = {
     全部: activeRows.length,
     错词: activeRows.filter(isWrongRow).length,
@@ -461,7 +484,8 @@ export default function RoundHistory({ lab, onStart }) {
 
   const selectedEntries = entriesFromRows(selectedRows)
   const filteredEntries = entriesFromRows(filteredRows)
-  const previewEntries = selectedEntries.length ? selectedEntries : filteredEntries
+  const previewRows = (selectedRows.length ? selectedRows : filteredRows).filter(row => !isUnpracticedRow(row))
+  const previewEntries = entriesFromRows(previewRows)
 
   const start = rows => {
     const entries = entriesFromRows(rows)
@@ -497,7 +521,9 @@ export default function RoundHistory({ lab, onStart }) {
             <strong>{activeGroup.label}</strong>
             <span>{formatWhen(activeGroup.at)}</span>
             <span>共 {activeGroup.count} 词</span>
-            <span>错词 {counts.错词} · 超时 {counts.超时}</span>
+            <span className="rh-progress">已练 {submittedCount} / {activeGroup.count}</span>
+            <span>错词 {counts.错词} · 跳过 {skippedCount} · 超时 {counts.超时}</span>
+            {unpracticedCount > 0 && <span>未练 {unpracticedCount}</span>}
             {selectedRows.length > 0 && <span className="rh-picked">已勾选 {selectedRows.length}</span>}
           </div>
 
@@ -518,9 +544,18 @@ export default function RoundHistory({ lab, onStart }) {
             </div>
             <div className="rh-actions">
               <button type="button" className="rh-btn primary" disabled={!activeRows.length} onClick={() => start(activeRows)}>原组再练</button>
-              <button type="button" className="rh-btn" disabled={!counts.错词} onClick={() => start(activeRows.filter(isWrongRow))}>只练错词</button>
-              <button type="button" className="rh-btn" disabled={!counts.超时} onClick={() => start(activeRows.filter(isTimeoutRow))}>只练超时</button>
-              <button type="button" className="rh-btn" disabled={!selectedRows.length} onClick={() => start(selectedRows)}>勾选重练</button>
+              {counts.错词 > 0 && (
+                <button type="button" className="rh-btn" onClick={() => start(activeRows.filter(isWrongRow))}>只练错词</button>
+              )}
+              {skippedCount > 0 && (
+                <button type="button" className="rh-btn" onClick={() => start(activeRows.filter(isSkipRow))}>只练跳过</button>
+              )}
+              {counts.超时 > 0 && (
+                <button type="button" className="rh-btn" onClick={() => start(activeRows.filter(isTimeoutRow))}>只练超时</button>
+              )}
+              {selectedRows.length > 0 && (
+                <button type="button" className="rh-btn" onClick={() => start(selectedRows)}>勾选重练</button>
+              )}
             </div>
           </div>
 
@@ -534,10 +569,10 @@ export default function RoundHistory({ lab, onStart }) {
           </div>
 
           <div className="rh-table-wrap">
-            <table className="rh-table">
-              <thead>
-                <tr>
-                  <th className="rh-check">
+            <table className="rh-table" role="table" aria-label={`${activeGroup.label} 历史记录`}>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader" className="rh-check">
                     <input
                       ref={headerRef}
                       type="checkbox"
@@ -546,42 +581,58 @@ export default function RoundHistory({ lab, onStart }) {
                       onChange={toggleAll}
                     />
                   </th>
-                  <th>单词 · 发音</th>
-                  <th>释义</th>
-                  <th>结果</th>
-                  <th>作答</th>
-                  <th>已听次数</th>
-                  <th>用时</th>
-                  <th>原始计时</th>
+                  <th scope="col" role="columnheader">单词 · 发音</th>
+                  <th scope="col" role="columnheader">释义</th>
+                  <th scope="col" role="columnheader">结果</th>
+                  <th scope="col" role="columnheader">作答</th>
+                  <th scope="col" role="columnheader">统计</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {pageRows.map(row => {
-                  const details = clockDetails(row)
+                  const masked = isUnpracticedRow(row)
+                  const details = masked ? [] : clockDetails(row)
+                  const rowLabel = masked ? `选择第 ${row.ordinal} 个未练词` : `选择 ${row.word}`
                   return (
-                    <tr key={row.key} data-result={row.result}>
-                      <td className="rh-check">
+                    <tr key={row.key} data-result={row.result} role="row" className={masked ? 'rh-row-masked' : undefined}>
+                      <td role="cell" className="rh-check">
                         <input
                           type="checkbox"
-                          aria-label={`选择 ${row.word}`}
+                          aria-label={rowLabel}
                           checked={selected.has(row.key)}
                           onChange={() => toggleRow(row.key)}
                         />
                       </td>
-                      <td className="rh-word">
-                        <strong>{row.word}</strong>
-                        <AccentButtons word={row.word} rate={rate} />
+                      <td role="cell" className="rh-word" data-label="单词">
+                        {masked ? <span className="rh-muted">—</span> : (
+                          <>
+                            <strong>{row.word}</strong>
+                            <AccentButtons word={row.word} rate={rate} />
+                          </>
+                        )}
                       </td>
-                      <td className="rh-meaning">{lab?.settings?.meanings?.[norm(row.word)] || row.meaning || '—'}</td>
-                      <td><span className="rh-tag" data-result={row.result}>{row.result}</span></td>
-                      <td className="rh-answer"><AnswerCell row={row} /></td>
-                      <td className="rh-plays">{row.plays == null ? '—' : `${row.plays} 遍`}</td>
-                      <td className="rh-time">{row.durationMs == null ? '—' : formatMs(row.durationMs)}</td>
-                      <td className="rh-clock">
-                        <details className="rh-clock-box">
-                          <summary>原始</summary>
-                          {details.length > 0 ? (
-                            <dl>
+                      <td role="cell" className="rh-meaning" data-label="释义">
+                        {masked ? <span className="rh-muted">—</span> : (lab?.settings?.meanings?.[norm(row.word)] || row.meaning || '—')}
+                      </td>
+                      <td role="cell" className="rh-result" data-label="结果">
+                        <span className="rh-tag" data-result={row.result}>{row.result}</span>
+                      </td>
+                      <td role="cell" className="rh-answer" data-label="作答">
+                        {masked ? <span className="rh-muted">—</span> : <AnswerCell row={row} />}
+                      </td>
+                      <td role="cell" className="rh-more-cell" data-label="统计">
+                        {masked ? <span className="rh-muted">—</span> : (
+                          <details className="rh-more">
+                            <summary>更多</summary>
+                            <dl className="rh-more-list">
+                              <div>
+                                <dt>已听次数</dt>
+                                <dd className="rh-plays">{row.plays == null ? '—' : `${row.plays} 遍`}</dd>
+                              </div>
+                              <div>
+                                <dt>用时</dt>
+                                <dd className="rh-time">{row.durationMs == null ? '—' : formatMs(row.durationMs)}</dd>
+                              </div>
                               {details.map(([label, value]) => (
                                 <div key={label}>
                                   <dt>{label}</dt>
@@ -589,15 +640,15 @@ export default function RoundHistory({ lab, onStart }) {
                                 </div>
                               ))}
                             </dl>
-                          ) : <small>无</small>}
-                        </details>
+                          </details>
+                        )}
                       </td>
                     </tr>
                   )
                 })}
                 {!pageRows.length && (
-                  <tr>
-                    <td colSpan={8} className="rh-none">当前筛选下没有记录。</td>
+                  <tr role="row">
+                    <td role="cell" colSpan={6} className="rh-none">当前筛选下没有记录。</td>
                   </tr>
                 )}
               </tbody>

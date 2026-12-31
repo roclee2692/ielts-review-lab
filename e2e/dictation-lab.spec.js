@@ -113,15 +113,26 @@ test('听写实验室：错一次就地反馈 → 先练到这里 → 跟写强�
   await expect(page.getByRole('button', { name: '续练剩余 7 个' })).toBeVisible()
   await expect(page.locator('.settle-row')).toHaveCount(3)
 
+  await expect(page.locator('.settle-summary')).toContainText('首答错误 1')
+  await expect(page.locator('.settle-summary')).toContainText('跳过 1')
+  const tabs = page.getByRole('tablist', { name: '结算筛选' })
+  await tabs.getByRole('tab', { name: '跳过 1' }).click()
+  await expect(page.locator('.settle-row')).toHaveCount(1)
+  await expect(page.locator('.settle-row')).toContainText(target3)
+  await tabs.getByRole('tab', { name: '错词 1' }).click()
+  await expect(page.locator('.settle-row')).toHaveCount(1)
+  await expect(page.locator('.settle-row')).toContainText(target1)
+  await tabs.getByRole('tab', { name: '全部 3' }).click()
+
   // 5. 移出下轮与撤销：历史与可听性保留，错词范围随选择变化。
   const primary = page.locator('.settle-selection .dlab-btn.primary')
-  await expect(primary).toContainText('强化错词 2 词')
+  await expect(primary).toContainText('强化 2 词')
   const firstRow = page.locator('.settle-row').first()
   await firstRow.getByRole('button', { name: '移出下轮' }).click()
   await expect(firstRow).toContainText('已移出下轮')
-  await expect(primary).toContainText('强化错词 1 词')
+  await expect(primary).toContainText('强化 1 词')
   await firstRow.getByRole('button', { name: '撤销移出' }).click()
-  await expect(primary).toContainText('强化错词 2 词')
+  await expect(primary).toContainText('强化 2 词')
 
   // 6. 复制给 AI：先预览（只含目标词、错拼、错因），确认后只写剪贴板。
   await page.getByRole('button', { name: '复制给 AI…' }).click()

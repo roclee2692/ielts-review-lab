@@ -1,3 +1,4 @@
+import {scheduleFeedback} from '../dictation/feedbackClock.js'
 import {createPlanner,retry,spellingHint} from '../domain/spellingCoach.js'
 import Pronunciation from './Pronunciation.jsx'
 import {memo,useLayoutEffect,useEffect,useMemo,useRef,useState} from 'react'
@@ -11,7 +12,7 @@ import {readRhythm} from '../dictation/rhythm.js'
 import {RhythmControls} from '../dictation/Rhythm.jsx'
 import {meaningFor} from '../dictation/meaning.js'
 import {AccentButtons,stopListening} from '../dictation/AccentButtons.jsx'
-import {readSpeedCheckpoint,writeSpeedCheckpoint,clearSpeedCheckpoint} from './speedResume.js'
+import {readSpeedCheckpoint,writeSpeedCheckpoint,writeSpeedDraft,clearSpeedCheckpoint} from './speedResume.js'
 
 const shortDeck='英式省音'
 const reductions=[
@@ -79,12 +80,15 @@ function ContinuousWords({items,rows,open}){
 }
 const CompletedWords=memo(function CompletedWords({rows,pending}){
   const list=useRef(null)
+  const [limit,setLimit]=useState(HISTORY_LIMIT)
+  const shown=rows.slice(0,limit)
   useEffect(()=>{if(list.current)list.current.scrollTop=0},[rows.length])
   return <section className="completed-words" aria-label="本轮已练">
     <header><strong>本轮已练</strong><span>{rows.length} 次</span></header>
+    {rows.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+HISTORY_LIMIT)}>再看前 {Math.min(HISTORY_LIMIT,rows.length-limit)} 条</button>}
     <ol ref={list} tabIndex={0} aria-label="已练单词，最近在前">
       {!rows.length&&<li>完成第一词后，在这里回看。</li>}
-      {rows.map((r,i)=>{
+      {shown.map((r,i)=>{
         const hidden=pending.has(normalized(r.word))
         const status=r.mode==='学习'?(r.correct?'正确':'错拼'):r.skipped?'跳过':r.expired?'超时':!r.correct?'错拼':r.slow?'慢对':r.plays>1?'重听答对':r.retry?'回练答对':r.clean?'首拼正确':'改对'
         return <li key={rows.length-i}>
@@ -96,6 +100,8 @@ const CompletedWords=memo(function CompletedWords({rows,pending}){
     </ol>
   </section>
 })
+const HISTORY_LIMIT=50
+const WRONG_LIST_LIMIT=50
 const noHistory={}
 const noCustom=[]
 export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noCustom,accent:mainAccent='en-US',rate,voiceName:mainVoice,accents=[],onAccent,launch,onLiveChange,initialTab='听写',onFinish}){
@@ -233,6 +239,9 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
   const latest=log.runs.at(-1)
   const results=useMemo(()=>latest?log.rows.slice(latest.offset):[],[latest,log.rows])
   const completed=useMemo(()=>results.slice().reverse(),[results])
+  const [resultLimit,setResultLimit]=useState(HISTORY_LIMIT)
+  const [poolLimit,setPoolLimit]=useState(WRONG_LIST_LIMIT)
+  const shownResults=results.slice(0,resultLimit)
   const [voicesTick,bumpVoices]=useState(0)
   const [launchPreparing,setLaunchPreparing]=useState(!!launch)
   const [resumeInfo,setResumeInfo]=useState(()=>dueOnly?null:readSpeedCheckpoint())
@@ -284,12 +293,19 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     const persisted=writeSpeedCheckpoint({
       mode:s.mode,source:s.source,title:s.title,accent:s.accent,voiceName:s.voiceName,reduced:!!s.reduced,book:!!s.book,
       style:s.style,base:s.base,repeats:s.repeats,rate:s.rate,soundName:s.soundName||null,soundTitle:s.soundTitle||'',
-      runAt:s.runAt,items:s.items.map(compactItem),cursor:s.cursor,open,pending:s.paused?s.resumeAudio?.kind==='pending':!!s.pending,
+      runAt:s.runAt,items:s.compact||s.items.map(compactItem),cursor:s.cursor,open,pending:s.paused?s.resumeAudio?.kind==='pending':!!s.pending,
       feedback:s.feedback?{num:s.feedback.num,untilLeft:s.feedback.until==null?null:Math.max(0,s.feedback.until-now)}:null,
       attempted:[...s.attempted],coached:[...s.coached],misses:[...s.misses],slowRetries:[...s.slowRetries],
       pendingWords:[...s.pendingWords],cycle:!!s.cycle,prefs:s.prefs,wasPaused:!!s.paused,
     })
     if(!persisted && !s.warned){s.warned=true;warn('存储空间不足，当前进度暂无法恢复。')}
+  }
+  function saveDraft(s){
+    const row=s?.open?.[0]
+    if(!s||s.done||s.blind||!row)return
+    const ok=writeSpeedDraft({runAt:s.runAt,num:row.num,value:row.value,edits:row.edits,first:row.first,finish:row.finish,
+      invalid:!!row.invalid,expired:!!row.expired,firstWrong:row.firstWrong??null})
+    if(!ok)stash(s)
   }
   function makeSession(items,runMode,title,opts={}){
     const short=opts.launch?false:reduced
@@ -301,13 +317,13 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     return {
       mode:runMode,practice:sPractice,test:runMode==='测试',continuous:runMode==='连续',
       timed:runMode!=='学习',replayable:sPractice||sLearn,auto:sPractice||runMode==='测试',
-      items,source:sSource,title:title||'',accent:sAccent,voiceName:sVoiceName,voice:pickVoice(sAccent,sVoiceName,short),
+      items,compact:items.map(compactItem),source:sSource,title:title||'',accent:sAccent,voiceName:sVoiceName,voice:pickVoice(sAccent,sVoiceName,short),
       reduced:short,book:opts.launch?false:!!book,
       soundName:opts.launch?null:(source===soundName?soundName:null),
       soundTitle:opts.launch?'':(source===soundName?sound?.title:''),
       style,base,repeats:sPractice||sLearn?repeats:1,rate:typeof rate==='number'?rate:1,
       cycle,prefs:readPrefs(),planner,
-      cursor:0,open:[],pending:null,speech:null,requested:0,
+      cursor:0,open:[],pending:null,speech:null,awaitStart:null,requested:0,
       attempted:new Set(),coached:new Set(),slowRetries:new Set(),misses:new Map(),pendingWords:new Set(),
       repeatTimer:null,repeatDue:null,repeatNum:null,pausedRepeat:null,
       needNext:false,finishAfterAudio:false,resumeAudio:null,paused:false,pausedAt:null,
@@ -332,11 +348,16 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     play(s)
     return true
   }
+  function cancelFeedback(s){
+    s.cancelFeedback?.()
+    s.cancelFeedback=null
+  }
   function clearPlayback(s){
     if(!s)return
     clearTimeout(s.repeatTimer);s.repeatTimer=null;s.repeatDue=null
     s.speech=null
     s.pending=null
+    s.awaitStart=null
     cancelSpeech()
   }
   function save(next){
@@ -360,6 +381,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     if(s){
       if(keep && (s.open.length || s.cursor < s.items.length))stash(s)
       else keep=false
+      cancelFeedback(s)
       s.done=true
       session.current=null
       s.feedback=null
@@ -375,6 +397,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     const s=session.current
     if(s){
       stash(s)
+      cancelFeedback(s)
       session.current=null
       s.done=true
       clearPlayback(s)
@@ -384,6 +407,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
   },[])
   function repeat(s,num,feedbackPlayback=false){
     if(!s||!s.replayable||session.current!==s||s.paused||s.done)return
+    if(s.feedback&&!feedbackPlayback)return
     const row=s.open[0]
     if(row?.num!==num)return
     clearTimeout(s.repeatTimer);s.repeatTimer=null;s.repeatDue=null
@@ -393,8 +417,11 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     u.rate=s.rate
     u._kind=feedbackPlayback?'feedback':'repeat';u._num=num
     s.speech=u
+    s.awaitStart=u
+    s.requested=performance.now()
     u.onstart=()=>{
       if(session.current!==s||s.paused||s.speech!==u)return
+      if(s.awaitStart===u)s.awaitStart=null
       const currentRow=s.open.find(r=>r.num===num)
       if(!currentRow)return
       if(!feedbackPlayback)currentRow.plays=(currentRow.plays||0)+1
@@ -409,6 +436,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     u.onend=()=>endUtterance(s,u,num)
     u.onerror=()=>{
       if(session.current!==s||s.paused||s.speech!==u)return
+      if(s.awaitStart===u)s.awaitStart=null
       if(u._kind==='feedback'){endUtterance(s,u,num);return}
       stop('本地朗读出错，已暂停。未交卷的词不计分。',true)
     }
@@ -416,6 +444,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
   function endUtterance(s,u,num){
     if(session.current!==s||s.paused||s.speech!==u)return
     s.speech=null
+    if(s.awaitStart===u)s.awaitStart=null
     const now=performance.now()
     const row=s.open.find(r=>r.num===num)
     if(row){
@@ -465,9 +494,11 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     u._kind='first';u._num=num
     s.pending=u
     s.speech=u
+    s.awaitStart=u
     s.requested=performance.now()
     u.onstart=()=>{
       if(session.current!==s||s.paused||s.pending!==u)return
+      if(s.awaitStart===u)s.awaitStart=null
       s.pending=null
       s.needNext=false
       const start=performance.now()
@@ -495,12 +526,14 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     u.rate=s.rate
     u._kind='first';u._num=num
     s.speech=u
+    s.awaitStart=u
     s.requested=performance.now()
     row.sounding=true
     row.onset=performance.now()
     paint(s)
     u.onstart=()=>{
       if(session.current!==s||s.paused||s.speech!==u)return
+      if(s.awaitStart===u)s.awaitStart=null
       row.sounding=true
       paint(s)
     }
@@ -547,8 +580,22 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     }
     repeat(s,row.num,true)
   }
+  function armFeedback(s){
+    cancelFeedback(s)
+    const f=s.feedback
+    if(!f||f.until==null||session.current!==s||s.paused||s.done)return
+    const left=f.until-performance.now()
+    if(left>0){
+      s.cancelFeedback=scheduleFeedback(Math.min(2000,Math.ceil(left)),()=>{
+        if(s.feedback===f&&!s.paused&&session.current===s)armFeedback(s)
+      })
+    }else if(!s.speech&&!s.pending){
+      finishFeedback(s)
+    }
+  }
   function finishFeedback(s){
     if(!s||session.current!==s||s.paused||!s.feedback)return
+    cancelFeedback(s)
     const f=s.feedback
     if(s.open[0]?.num!==f.num){s.feedback=null;return}
     s.feedback=null
@@ -605,14 +652,14 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     }
     if(s.practice&&!skip&&verdict.correct&&!coach&&!force){
       const delay=Number(s.prefs?.delay)
-      if(delay!==0 || s.prefs.replay==='always'){
+      if(delay!==0||s.prefs?.replay==='always'){
         clearTimeout(s.repeatTimer);s.repeatTimer=null;s.repeatDue=null
         row.invalid=false
         const now=performance.now()
         s.feedback={started:now,num:row.num,until:Number.isFinite(delay)&&delay>=0?now+delay:null}
         paint(s)
         queueFeedbackReplay(s,row,true)
-        stash(s)
+        if(!s.done&&s.feedback){stash(s);armFeedback(s)}
         return
       }
     }
@@ -636,6 +683,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     if(hint?.hook)next.plansV1=s.planner.snapshot()
     if(looping&&failed&&(!slowOnly||!s.slowRetries.has(id))){
       if(slowOnly)s.slowRetries.add(id)
+      s.compact=null
       retry(s.items,s.cursor,row.item)
       next.runs=[...next.runs.slice(0,-1),{...next.runs.at(-1),count:s.items.length}]
     }
@@ -661,6 +709,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     const s=session.current
     if(!s||s.paused||s.done)return
     const now=performance.now()
+    cancelFeedback(s)
     s.paused=true
     s.pausedAt=now
     if(s.repeatTimer){
@@ -676,13 +725,17 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     }else if(s.speech){
       const u=s.speech
       s.speech=null
-      if(u._kind==='first'){
+      if(s.feedback&&(u._kind==='feedback'||s.feedbackReplay)){
+        s.resumeAudio={kind:'feedback',num:u._num}
+        s.feedbackReplay=null
+      }else if(u._kind==='first'&&!s.feedback){
         const row=s.open.find(r=>r.num===u._num)
         s.resumeAudio=row?{kind:'first',num:u._num}:{kind:'next'}
       }
-    }else if(s.needNext&&!s.open.length&&s.cursor<s.items.length){
+    }else if(!s.feedback&&s.needNext&&!s.open.length&&s.cursor<s.items.length){
       s.resumeAudio={kind:'next'}
     }
+    s.awaitStart=null
     s.requested=0
     s.open=s.open.map(row=>({...row,sounding:false}))
     cancelSpeech()
@@ -714,13 +767,16 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
       s.repeatTimer=setTimeout(()=>{s.repeatTimer=null;s.repeatDue=null;repeat(s,pr.num)},pr.left)
     }
     paint(s)
-    if(ra?.kind==='first'){
+    if(ra?.kind==='feedback'&&s.feedback){
+      repeat(s,ra.num,true)
+    }else if(ra?.kind==='first'){
       if(!restartFirstAudio(s,ra.num)&&!s.open.length&&s.cursor<s.items.length)play(s)
     }else if((ra?.kind==='pending'||ra?.kind==='next')&&s.cursor<s.items.length){
       play(s)
     }
     if(s.finishAfterAudio&&!s.open.length&&!s.speech&&!s.pending){s.finishAfterAudio=false;stop();return}
     if(!s.done)stash(s)
+    if(s.feedback)armFeedback(s)
     input.current?.focus()
   }
   function togglePause(){
@@ -759,11 +815,11 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     const s={
       mode:runMode,practice:isPractice,test:runMode==='测试',continuous:runMode==='连续',
       timed:runMode!=='学习',replayable:isPractice||isLearn,auto:isPractice||runMode==='测试',
-      items,source:cp.source||'记录',title:cp.title||'',accent:cp.accent||(cp.reduced?'en-GB':mainAccent),voiceName:cp.voiceName||(cp.reduced?'Daniel':mainVoice),
+      items,compact:items.map(compactItem),source:cp.source||'记录',title:cp.title||'',accent:cp.accent||(cp.reduced?'en-GB':mainAccent),voiceName:cp.voiceName||(cp.reduced?'Daniel':mainVoice),
       voice:null,reduced:!!cp.reduced,book:!!cp.book,soundName:cp.soundName||null,soundTitle:cp.soundTitle||'',
       style:cp.style||'混合',base:Number(cp.base)||10,repeats:Number(cp.repeats)||1,rate:Number(cp.rate)||(typeof rate==='number'?rate:1),
       cycle:cp.cycle!==false,prefs,planner,
-      cursor:Number(cp.cursor)||0,open,pending:null,speech:null,requested:0,
+      cursor:Number(cp.cursor)||0,open,pending:null,speech:null,awaitStart:null,requested:0,
       attempted:new Set(cp.attempted||[]),coached:new Set(cp.coached||[]),slowRetries:new Set(cp.slowRetries||[]),misses:new Map(cp.misses||[]),pendingWords:new Set(cp.pendingWords||[]),
       repeatTimer:null,repeatDue:null,repeatNum:null,pausedRepeat:null,needNext:false,finishAfterAudio:false,resumeAudio:null,
       paused:true,pausedAt:now,feedback:null,feedbackReplay:null,enterLocked:false,done:false,runAt:cp.runAt,blind:false,
@@ -772,10 +828,12 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     if(cp.feedback&&open[0]&&cp.feedback.num===open[0].num){
       s.feedback={started:now,num:cp.feedback.num,until:cp.feedback.untilLeft==null?null:now+Math.max(0,Number(cp.feedback.untilLeft))}
     }
-    const firstRow=open.find(r=>r.start==null)
-    if(firstRow)s.resumeAudio={kind:'first',num:firstRow.num}
-    else if(cp.pending||(!open.length&&s.cursor<s.items.length))s.resumeAudio={kind:'pending'}
-    if(firstRow)firstRow.sounding=true
+    if(!s.feedback){
+      const firstRow=open.find(r=>r.start==null)
+      if(firstRow)s.resumeAudio={kind:'first',num:firstRow.num}
+      else if(cp.pending||(!open.length&&s.cursor<s.items.length))s.resumeAudio={kind:'pending'}
+      if(firstRow)firstRow.sounding=true
+    }
     session.current=s
     setMode(runMode)
     setResumeInfo(null)
@@ -802,9 +860,25 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     const time=performance.now()
     if(s.pending&&time-s.requested>5000){stop('朗读未启动，本题未计分。请检查本地语音后重试。',true);return}
     if(s.feedback){
-      if(s.speech&&time-(s.feedback.started??time)>30000)clearPlayback(s)
-      if(s.feedback.until!=null&&time>=s.feedback.until&&!s.speech&&!s.pending)finishFeedback(s)
+      const stalled=s.awaitStart&&s.speech===s.awaitStart&&time-s.requested>5000
+      if(s.speech&&(stalled||time-s.requested>30000))clearPlayback(s)
+      if(!s.speech&&!s.pending&&s.feedback.until!=null&&time>=s.feedback.until)finishFeedback(s)
       return
+    }
+    if(s.awaitStart&&s.speech===s.awaitStart&&time-s.requested>5000){
+      const u=s.awaitStart
+      if(u._kind==='first'&&s.open.some(r=>r.num===u._num)){
+        stop('朗读未启动，本题未计分。请检查本地语音后重试。',true)
+        return
+      }
+      clearPlayback(s)
+      paint(s)
+      if(!s.done)stash(s)
+      return
+    }
+    if(!s.open.length){
+      if(s.finishAfterAudio&&!s.speech&&!s.pending){s.finishAfterAudio=false;stop();return}
+      if(s.needNext&&s.cursor<s.items.length&&!s.speech&&!s.pending){s.needNext=false;play(s);return}
     }
     const row=s.open[0]
     if(!row||row.coach)return
@@ -888,7 +962,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
       s.open[0]=row
       show({...active,...row})
       if(!e.nativeEvent.isComposing&&evaluate(row,s.mode).correct)submit()
-      else stash(s)
+      else saveDraft(s)
       return
     }
     const t=row.start==null?0:Math.round(performance.now()-row.start)
@@ -906,7 +980,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     s.open[0]=row
     if(s.auto&&!e.nativeEvent.isComposing&&evaluate(row,s.mode).correct){submit();return}
     paint(s)
-    stash(s)
+    saveDraft(s)
   }
   const remaining=active&&!active.waiting?active.start==null?active.limit:Math.max(0,active.limit-(active.feedback?active.finish:now-active.start)):0
   const prefs=session.current?.prefs || readRhythm()
@@ -1007,9 +1081,9 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
       {book&&!blind&&<details onToggle={e=>expand(e.currentTarget.open)}><summary className="cursor-pointer">查看错题列表 · 开始后隐藏</summary>
           <div className="max-h-64 overflow-auto"><table className="w-full text-left text-sm">
             <thead><tr>{['正确拼写','曾经写成','错次','下次时限'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-            <tbody>{expanded&&pool.map(w=><tr key={w.id} className="border-b border-border-soft"><td className="py-2"><button aria-label={'试听 '+w.say} onClick={()=>listen(w)}>{playing===w.id?'Ⅱ':'▶'}</button> {w.say}<small className="block text-fg-muted">{w.meaning}</small></td>
+            <tbody>{expanded&&pool.slice(0,poolLimit).map(w=><tr key={w.id} className="border-b border-border-soft"><td className="py-2"><button aria-label={'试听 '+w.say} onClick={()=>listen(w)}>{playing===w.id?'Ⅱ':'▶'}</button> {w.say}<small className="block text-fg-muted">{w.meaning}</small></td>
               <td>{w.wrong||'—'}</td><td>{w.misses}</td><td>{mode==='学习'?'不限时':seconds(auto?practiceLimit(w,base):timeFor(w))}</td></tr>)}</tbody>
-          </table></div>
+          </table>{expanded&&pool.length>poolLimit&&<Button variant="subtle" onClick={()=>setPoolLimit(n=>n+WRONG_LIST_LIMIT)}>更多错词 · {poolLimit}/{pool.length}</Button>}</div>
         </details>}
       <details><summary>计时与复习规则</summary>
       {practice&&cycle&&<p>错拼、慢答或跳过后，随机隔 2–5 题再听，余题不足时排在末尾。同词本轮累计三次失误就跟写三遍，最后再盲听一次。跟写不计分。</p>}
@@ -1056,7 +1130,7 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
           if(e.key!=='Shift')return
           const alone=shift.current===active.num
           shift.current=null
-          if(alone&&liveReplayable&&!e.nativeEvent.isComposing)repeat(session.current,active.num)
+          if(alone&&liveReplayable&&!session.current?.feedback&&!e.nativeEvent.isComposing)repeat(session.current,active.num)
         }} onKeyDown={e=>{
           if(e.repeat&&e.key==='Shift')return
           const s=session.current
@@ -1092,8 +1166,9 @@ export default function SpeedDictation({dueOnly=false,known=noHistory,custom=noC
     </div>}
     {!live&&tab==='听写'&&latest&&(!blind||latest.at===lastBlind)&&<div className="overflow-x-auto">
       <p className="my-2">上轮 · {latest.title||latest.source} · {latest.mode} · 完成 {results.length}/{latest.count} · 答对 {results.filter(r=>r.correct).length} · 慢对 {results.filter(r=>r.slow).length} · 首听限时 {summary(results)} · 首次多遍 {firstListen(results).replays} 词</p>
+      {results.length>resultLimit&&<Button variant="subtle" onClick={()=>setResultLimit(n=>n+HISTORY_LIMIT)}>更多结果 · {resultLimit}/{results.length}</Button>}
       <table className="w-full text-left text-sm"><thead><tr>{['目标词','输入','已听次数','首次输入','完成','修改','结果'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{results.map((r,index)=>{
+        <tbody>{shownResults.map((r,index)=>{
           const hint=r.review&&spellingHint(r.word,r.firstWrong||r.value,planner)
           const item=personal.find(w=>w.id===(r.id||r.word.toLowerCase()))
           const meaning=meaningFor(r.word,r.meaning||item?.meaning)

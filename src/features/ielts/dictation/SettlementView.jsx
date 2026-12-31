@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ACCENTS, accentLabel, aiCopyText, classifyRound, consecutiveFailures, diffText, estimateText, nextAccent, toPairTSV, toPlainList,
+  ACCENTS, accentLabel, aiCopyText, classifyRound, consecutiveFailures, estimateText, nextAccent, toPairTSV, toPlainList,
 } from './core.js'
+import WordDiff from './WordDiff.jsx'
 import { WORD_BY_ID } from './data.js'
 import { buildMixedSelection, shrinkPreview } from './store.js'
 import FollowWritePanel from './FollowWritePanel.jsx'
@@ -12,6 +13,7 @@ import { copyText, itemTag, pad2, pastWrongs } from './uiHelpers.js'
 const FILTERS = [
   { id: 'all', label: '全部' },
   { id: 'wrong', label: '错词' },
+  { id: 'skip', label: '跳过' },
   { id: 'timeout', label: '超时' },
   { id: 'slow', label: '慢答' },
   { id: 'audio', label: '音频待核' },
@@ -20,21 +22,6 @@ const CAUSES = ['听错了', '拼错了', '手滑', '句中漏听', '不确定',
 
 function partnerOf(item) {
   return (WORD_BY_ID[item.wordId]?.confusable || []).map(id => WORD_BY_ID[id]?.word).filter(Boolean)[0]
-}
-
-function InlineDiff({ word, typed }) {
-  const d = diffText(word, typed || '')
-  return (
-    <span className="settle-diff dlab-diff" aria-label={`正确拼写 ${word}`}>
-      {d.left && <span className="dlab-diff-same">{d.left}</span>}
-      <span className="dlab-diff-change">
-        <span className="dlab-diff-got">{d.got || '∅'}</span>
-        <span className="dlab-diff-arrow"> → </span>
-        <span className="dlab-diff-want">{d.want}</span>
-      </span>
-      {d.right && <span className="dlab-diff-same">{d.right}</span>}
-    </span>
-  )
 }
 
 export default function SettlementView({ lab, onTab }) {
@@ -68,16 +55,24 @@ export default function SettlementView({ lab, onTab }) {
   listenPassesRef.current = listenPasses
 
   const allItems = round.items.filter(item => item.resolved)
-  const wrongItems = allItems.filter(item => !item.firstCorrect)
-  const timeoutItems = allItems.filter(item => item.expired)
+  // Show the same mutually exclusive outcomes as history. A skipped word is
+  // still part of the practice queue, but doesn't count as a spelling mistake.
+  const needsReview = allItems.filter(item => !item.firstCorrect)
+  const wrongItems = needsReview.filter(item => !item.skipped && !item.expired)
+  const skippedItems = allItems.filter(item => item.skipped)
+  const timeoutItems = allItems.filter(item => item.expired && !item.skipped)
   const slowSet = new Set(stats.slowIds)
   const slowItems = allItems.filter(item => slowSet.has(item.wordId))
   const audioItems = allItems.filter(item => item.audioSuspect || item.cause === 'audio')
-  const filteredRows = filter === 'all' ? allItems : filter === 'wrong' ? wrongItems : filter === 'timeout' ? timeoutItems : filter === 'slow' ? slowItems : audioItems
+  const groups = { all: allItems, wrong: wrongItems, skip: skippedItems, timeout: timeoutItems, slow: slowItems, audio: audioItems }
+  const filteredRows = groups[filter]
   const rowSignature = filteredRows.map(item => item.wordId).join('|')
   const defaultScopeIds = stats.defaultScopeIds.filter(id => allItems.some(item => item.wordId === id))
   const selectedOrdered = allItems.filter(item => selected.has(item.wordId)).map(item => item.wordId)
-  const activeScopeIds = selectedOrdered.length ? selectedOrdered : defaultScopeIds
+  const filterTargets = ['wrong', 'skip', 'timeout'].includes(filter)
+    ? filteredRows.filter(item => defaultScopeIds.includes(item.wordId)).map(item => item.wordId)
+    : defaultScopeIds
+  const activeScopeIds = selectedOrdered.length ? selectedOrdered : filterTargets
   const allScopeIds = allItems.map(item => item.wordId).filter(id => !(lab.state.quarantine?.[id]))
   const copyItems = selectedOrdered.length
     ? allItems.filter(item => selected.has(item.wordId))
@@ -86,12 +81,12 @@ export default function SettlementView({ lab, onTab }) {
       : allItems
 
   const queueForFilter = () => {
-    if (filter === 'all') return wrongItems.length ? wrongItems : allItems
+    if (filter === 'all') return needsReview.length ? needsReview : allItems
     return filteredRows
   }
   const queueLabel = filter === 'all'
-    ? (wrongItems.length ? '连听错词' : '连听全部')
-    : filter === 'wrong' ? '连听错词' : filter === 'timeout' ? '连听超时' : filter === 'slow' ? '连听慢答' : '连听音频待核'
+    ? (needsReview.length ? (wrongItems.length === needsReview.length ? '连听错词' : '连听待练词') : '连听全部')
+    : '连听' + FILTERS.find(tab => tab.id === filter).label
 
   function meaningOf(item) {
     const override = settings.meanings?.[item.wordId]
@@ -232,7 +227,7 @@ export default function SettlementView({ lab, onTab }) {
     const st = playerRef.current
     if (!st.active) return
     if (st.paused) return
-    const queue = filter === 'all' ? (wrongItems.length ? wrongItems : allItems) : filteredRows
+    const queue = filter === 'all' ? (needsReview.length ? needsReview : allItems) : filteredRows
     if (!queue.length) {
       stopContinuous(true)
       return
@@ -383,7 +378,7 @@ export default function SettlementView({ lab, onTab }) {
   const remaining = stats.total - stats.resolved
 
   function jumpToFirstWrong() {
-    const target = allItems.find(item => !item.firstCorrect)
+    const target = wrongItems[0]
     if (!target) return
     setFilter('all')
     requestAnimationFrame(() => {
@@ -401,10 +396,11 @@ export default function SettlementView({ lab, onTab }) {
   }
 
   const scoreHead = stats.partial ? '阶段结算' : `${stats.complete ? '完成' : '已练'}`
+  const includesOtherTargets = activeScopeIds.some(id => !wrongItems.some(item => item.wordId === id))
+  const scopeLabel = selectedOrdered.length ? '所选' : includesOtherTargets ? '' : '错词'
+  const followLabel = `强化${scopeLabel} ${activeScopeIds.length} 词`
   const primaryLabel = activeScopeIds.length
-    ? stats.partial
-      ? (selectedOrdered.length ? `强化所选 ${selectedOrdered.length} 词` : `强化错词 ${activeScopeIds.length} 词`)
-      : `重练错词 ${activeScopeIds.length} 词`
+    ? stats.partial ? followLabel : `重练${scopeLabel} ${activeScopeIds.length} 词`
     : '完成'
 
   return (
@@ -417,11 +413,11 @@ export default function SettlementView({ lab, onTab }) {
             <span className="settle-score">{stats.resolved} <i>/</i> {stats.total}</span>
           </h2>
           <p className="settle-summary">
-            首答正确 <b>{stats.firstCorrect}</b>
+            首答正确 <b>{allItems.length - wrongItems.length - skippedItems.length - timeoutItems.length}</b>
             <span> · </span>
-            首答错误 <b>{stats.firstWrong}</b>
-            <span> · </span>
-            其中已订正 <b>{stats.corrected}</b>
+            首答错误 <b>{wrongItems.length}</b>
+            {stats.corrected > 0 && <><span> · </span>其中已订正 <b>{stats.corrected}</b></>}
+            {timeoutItems.length > 0 && <><span> · </span>超时 <b>{timeoutItems.length}</b></>}
             <span> · </span>
             待练 <b>{defaultScopeIds.length}</b>
             {stats.slow > 0 && <><span> · </span>慢答 <b>{stats.slow}</b></>}
@@ -471,7 +467,8 @@ export default function SettlementView({ lab, onTab }) {
         <div className="settle-toolbar">
           <div className="settle-filters" role="tablist" aria-label="结算筛选">
             {FILTERS.map(tab => {
-              const count = tab.id === 'all' ? stats.resolved : tab.id === 'wrong' ? stats.firstWrong : tab.id === 'timeout' ? timeoutItems.length : tab.id === 'slow' ? stats.slow : stats.audioPending
+              const count = groups[tab.id].length
+              if (tab.id === 'skip' && !count) return null
               return (
                 <button
                   key={tab.id}
@@ -486,7 +483,7 @@ export default function SettlementView({ lab, onTab }) {
               )
             })}
           </div>
-          {stats.firstWrong > 0 && (
+          {wrongItems.length > 0 && (
             <button type="button" className="dlab-btn ghost settle-jump" onClick={jumpToFirstWrong}>跳到首个错词 ↓</button>
           )}
         </div>
@@ -497,13 +494,13 @@ export default function SettlementView({ lab, onTab }) {
               type="button"
               className="dlab-btn primary"
               onClick={handlePrimaryDirect}
-              title={activeScopeIds.length && !stats.partial ? '直接重听写：盲听所选/错词，结束后统一揭晓' : undefined}
+              title={activeScopeIds.length && !stats.partial ? '按所选范围盲听，结束后统一揭晓' : undefined}
             >
               {primaryLabel}
             </button>
             {!stats.partial && activeScopeIds.length > 0 && (
               <button type="button" className="dlab-btn subtle" onClick={handlePrimaryFollow}>
-                {selectedOrdered.length ? `强化所选 ${selectedOrdered.length} 词` : `强化错词 ${activeScopeIds.length} 词`}
+                {followLabel}
               </button>
             )}
             {!stats.partial && (
@@ -606,7 +603,7 @@ export default function SettlementView({ lab, onTab }) {
                   <span className="settle-answer">
                     <span className="settle-answer-line">
                       {wrong ? (
-                        <InlineDiff word={item.word} typed={item.firstAnswer} />
+                        <WordDiff word={item.word} typed={item.firstAnswer} className="settle-diff" />
                       ) : (
                         <strong className="dlab-correct">{item.word}</strong>
                       )}

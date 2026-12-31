@@ -1,10 +1,61 @@
 import Cocoa
 import WebKit
 
+// BEGIN DICTATION DELAY
+// Optional local-only clock bridge for user-driven post-answer feedback; isolated for QA extraction.
+final class DictationDelayBridge: NSObject, WKScriptMessageHandlerWithReply {
+    private static let maxInFlight = 8
+    private var inFlight = 0
+
+    private static func isTrustedMainFrame(_ frame: WKFrameInfo) -> Bool {
+        guard frame.isMainFrame, let url = frame.request.url, url.isFileURL else { return false }
+        return url.lastPathComponent == "index.html"
+    }
+
+    private static func validatedMilliseconds(_ body: Any) -> Int? {
+        guard let number = body as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let value = number.doubleValue
+        guard value.isFinite, value.rounded() == value,
+              value >= 1, value <= 2000 else { return nil }
+        return Int(value)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.name == "dictationDelay" else {
+            replyHandler(nil, "无效的延迟请求")
+            return
+        }
+        guard Thread.isMainThread else {
+            replyHandler(nil, "须在主线程请求延迟")
+            return
+        }
+        guard Self.isTrustedMainFrame(message.frameInfo) else {
+            replyHandler(nil, "仅允许主框本地 index.html")
+            return
+        }
+        guard let ms = Self.validatedMilliseconds(message.body) else {
+            replyHandler(nil, "延迟必须为 1...2000 的整数毫秒")
+            return
+        }
+        guard inFlight < Self.maxInFlight else {
+            replyHandler(nil, "并发延迟请求过多")
+            return
+        }
+        inFlight += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) {
+            self.inFlight -= 1
+            replyHandler(true, nil)
+        }
+    }
+}
+// END DICTATION DELAY
+
 @MainActor
 final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
     var window: NSWindow!
     private var bridge: BankBridge?
+    private var dictationDelayBridge: DictationDelayBridge?
     var draftPhase = 0
     let smoke = CommandLine.arguments.contains("--smoke-test")
     // 整卷模考 + 听写限时快捷键的静默验收脚本；--continuous-smoke 为别名。
@@ -43,6 +94,9 @@ final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
             let bankBridge=try BankBridge(resources:Bundle.main.resourceURL!,smoke: smoke || fullExamSmoke)
             bridge=bankBridge
             config.userContentController.addScriptMessageHandler(bankBridge,contentWorld:.page,name:"bank")
+            let delayBridge = DictationDelayBridge()
+            dictationDelayBridge = delayBridge
+            config.userContentController.addScriptMessageHandler(delayBridge,contentWorld:.page,name:"dictationDelay")
         } catch {
             if !(smoke || fullExamSmoke) || CommandLine.arguments.contains("--lab-live") { NSAlert(error:error).runModal() }
             print("Bank initialization failed:",error);exit(8)
