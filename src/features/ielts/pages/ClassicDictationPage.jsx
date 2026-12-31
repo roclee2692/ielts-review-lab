@@ -1,6 +1,7 @@
 import { reviewTerms } from '../domain/bulkReview.js'
 import { pronounce } from '../domain/speedDictation.js'
 import SpeedDictation from './SpeedDictation.jsx'
+import '../dictation/desk.css'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -58,7 +59,7 @@ const reviveChecked = checked => (
  * 回车一次提交并自动进入下一词（播放+聚焦）、上一词结果与可改错因留在页面上、
  * 最后一个词明确结束（可回练错词、重选词源），设置与中断进度（含已输入的答案）持久化。
  */
-export default function ClassicDictationPage() {
+export default function ClassicDictationPage({ surface, initialTab = '', onLiveChange } = {}) {
   const { records, allRecords } = useIelts()
   const dueOnly = new URLSearchParams(useLocation().search).get('drill') === 'due'
   const [history, setHistory] = useState(() => loadIeltsValue(IELTS_KEYS.dictation, { version: 1, words: {} }))
@@ -369,16 +370,20 @@ export default function ClassicDictationPage() {
     }
   }
 
+  const embedded = surface === 'keys' || surface === 'speed'
+  const showSpeed = surface !== 'keys'
+  const showKeys = !dueOnly && surface !== 'speed' && (surface === 'keys' || !surface)
+
   return (
     <div className="space-y-5">
-      <section aria-label="快速连续听写" ref={quickSectionRef}>
-        <SectionTitle title="快速连续听写" hint={dueOnly ? '隔日盲测 · 只测到期词，播一遍写一遍。' : '限时连续拼写的进阶练法；经典键盘听写在下面。'} />
-        <SpeedDictation key={String(dueOnly)} dueOnly={dueOnly} known={history.words} custom={baseList} accent={accent} rate={rate} voiceName={voiceName}
+      {showSpeed && <section aria-label="快速连续听写" ref={quickSectionRef} className={surface === 'speed' ? 'desk-speed-embed' : undefined}>
+        {!embedded && <SectionTitle title="快速连续听写" hint={dueOnly ? '隔日盲测 · 只测到期词，播一遍写一遍。' : '限时连续拼写的进阶练法；经典键盘听写在下面。'} />}
+        <SpeedDictation initialTab={initialTab} onLiveChange={onLiveChange} key={String(dueOnly)} dueOnly={dueOnly} known={history.words} custom={baseList} accent={accent} rate={rate} voiceName={voiceName}
           accents={ACCENTS.map(a => ({ ...a, ready: localAccent(installed, a.lang).length > 0 || canOffline }))}
           onAccent={applyAccent} />
-      </section>
+      </section>}
       {/* 隔日盲测入口只出现到期专用面板：经典区与自选词表都不展示，避免练前泄露词面。 */}
-      {!dueOnly&&<section aria-label="经典听写">
+      {showKeys && <section aria-label="经典听写">
         <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
           <Panel>
             <SectionTitle title="经典听写 · 键盘听写" hint="选好词源点开始：听音写词，回车一次提交并自动进入下一词。" />
@@ -508,10 +513,12 @@ export default function ClassicDictationPage() {
           </aside>
         </div>
       </section>}
-      <div className="flex gap-4">
-        <Link className="text-sm text-fg-muted" to="/ielts">← 返回今日</Link>
-        <Link className="text-sm text-fg-muted" to="/ielts/listening">← 听力复盘</Link>
-      </div>
+      {!embedded && (
+        <div className="flex gap-4">
+          <Link className="text-sm text-fg-muted" to="/ielts">← 返回今日</Link>
+          <Link className="text-sm text-fg-muted" to="/ielts/listening">← 听力复盘</Link>
+        </div>
+      )}
     </div>
   )
 }

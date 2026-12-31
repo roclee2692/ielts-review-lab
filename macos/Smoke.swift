@@ -293,19 +293,20 @@ extension Lab {
       const bankInfo=JSON.parse(await bank.postMessage({op:'wordBank'}))
       if(!bankInfo.ready||bankInfo.words<2600||bankInfo.clips!==bankInfo.words*3)throw Error('wordBank '+JSON.stringify(bankInfo))
       if(!await bank.postMessage({op:'wordClip',word:'sustainable',region:'GB'}))throw Error('reading clip')
+      localStorage.setItem('irl-dictation-rhythm-v1',JSON.stringify({delay:0,replay:'wrong',meanings:true}))
       location.hash='/ielts/dictation'
-      await until(()=>find('我的词表与经典记录'),'access')
+      await until(()=>document.querySelector('.ws-shelf')&&document.querySelector('[aria-label="搜索"]'),'access')
+      await wait(250)
       const sel=document.querySelector('[aria-label="听写口音"]')
       sel.value='random'
       sel.dispatchEvent(new Event('change',{bubbles:true}))
       await wait(180)
-      find('我的词表与经典记录').click()
-      const button=text=>[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith(text))
-      await until(()=>button('练习筛选结果'),'import')
-      const search=document.querySelector('input[placeholder="搜索"]')
+      const accentChoice=sel.value
+      const search=document.querySelector('[aria-label="搜索"]')
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'ball')
       search.dispatchEvent(new Event('input',{bubbles:true}))
       await wait(200)
+      await until(()=>document.querySelectorAll('.ws-row').length>=2,'import')
       const Native=window.Audio, heard=[]
       const running=()=>document.querySelector('.dlab-clock[data-running="true"]')
       let early=false, ends=0
@@ -315,9 +316,9 @@ extension Lab {
         a.addEventListener('ended',()=>ends++)
         return a
       }
-      button('练习筛选结果').click()
+      document.querySelector('[aria-label="开始训练"]').click()
       await until(()=>ends&&running(),'offline countdown')
-      if(early||sel.value!=='random')throw Error('early or mode')
+      if(early||accentChoice!=='random')throw Error('early or mode')
       const input=()=>document.querySelector('[aria-label="听写答案"]')
       const key=(type,key)=>input().dispatchEvent(new KeyboardEvent(type,{key,bubbles:true,cancelable:true}))
       key('keydown','Shift')
@@ -333,17 +334,42 @@ extension Lab {
       const words=await api({op:'personalWords'})
       if(!words.length)throw Error('empty')
       localStorage.setItem('irl-speed-dictation-v1',JSON.stringify({rows:[{word:'sample',value:'smple',correct:false,at:1}],runs:[{at:1,count:1,mode:'practice'}]}))
+      localStorage.setItem('irl-dictation-rhythm-v1',JSON.stringify({delay:0,replay:'wrong',meanings:true}))
+      const wordOf=row=>String(typeof row==='string'?row:(row?.say??row?.word??row?.id??'')).trim()
+      const personalSet=new Set(words.map(wordOf).map(w=>w.toLowerCase()).filter(Boolean))
+      const expectedPersonal=personalSet.size
+      const expectedLegacy=expectedPersonal+(personalSet.has('sample')?0:1)
       location.hash='/ielts/dictation'
-      await until(()=>find('我的词表与经典记录'),'access')
-      find('我的词表与经典记录').click()
-      const button=text=>[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith(text))
-      await until(()=>button('错词(')&&find('记录(1)'),'import')
-      const counts=['全部(','错词(','待练('].map(t=>button(t).innerText)
-      button('错词(').click()
-      await wait(200)
-      button('练习筛选结果').click()
+      await until(()=>document.querySelector('.ws-shelf')&&document.querySelector('[aria-label="来源"]'),'access')
+      await wait(250)
+      const sourceSel=()=>document.querySelector('[aria-label="来源"]')
+      const setSource=value=>{const el=sourceSel(); el.value=value; el.dispatchEvent(new Event('change',{bubbles:true}))}
+      const meta=()=>document.querySelector('.ws-meta')?.innerText||''
+      const shownCount=()=>{const m=meta().match(/当前\s*(\d+)\s*个结果/); return m?Number(m[1]):-1}
+      const rows=()=>[...document.querySelectorAll('.ws-row')]
+      await until(()=>shownCount()>=0,'shelf meta')
+      setSource('personal')
+      await until(()=>shownCount()===expectedPersonal&&rows().length===Math.min(20,expectedPersonal),'personal count '+meta())
+      const personalCount=shownCount()
+      setSource('legacy')
+      await until(()=>shownCount()===expectedLegacy&&rows().length===Math.min(20,expectedLegacy),'legacy count '+meta())
+      const legacyCount=shownCount()
+      const search=document.querySelector('[aria-label="搜索"]')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'sample')
+      search.dispatchEvent(new Event('input',{bubbles:true}))
+      await until(()=>rows().some(r=>r.querySelector('.ws-word')?.textContent==='sample'),'legacy sample row')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'')
+      search.dispatchEvent(new Event('input',{bubbles:true}))
+      setSource('all')
+      await until(()=>shownCount()===expectedLegacy&&rows().length===Math.min(20,expectedLegacy),'all count '+meta())
+      const allCount=shownCount()
+      setSource('personal')
+      await until(()=>shownCount()===personalCount&&rows().length===Math.min(20,personalCount),'personal reset')
+      rows()[0].querySelector('.ws-check').click()
+      await until(()=>document.querySelector('.ws-selected-note')?.textContent.includes('已选 1 词'),'select personal word')
+      document.querySelector('[aria-label="开始训练"]').click()
       await until(()=>document.querySelector('.dlab-clock[data-running="true"]'),'review clock')
-      return [words.length,...counts,'training started'].join(' ')
+      return [words.length,'全部('+allCount+')','个人词表('+personalCount+')','经典记录('+legacyCount+')','training started'].join(' ')
     }
     if(\#(CommandLine.arguments.contains("--lab-live") ? "true" : "false")){
       await until(()=>document.querySelector('.day-start'),'home')
@@ -357,7 +383,14 @@ extension Lab {
         u.addEventListener('end',()=>end++)
         speak(u)
       }
+      localStorage.setItem('irl-dictation-rhythm-v1',JSON.stringify({delay:0,replay:'wrong',meanings:true}))
       location.hash='/ielts/dictation'
+      await until(()=>document.querySelector('.ws-shelf')&&document.querySelectorAll('.ws-check').length>=2,'shelf rows')
+      await wait(250)
+      await until(()=>document.querySelectorAll('.ws-check').length>=2,'shelf rows ready')
+      for(let i=0;i<2;i++)document.querySelectorAll('.ws-check')[i].click()
+      await until(()=>document.querySelector('.ws-selected-note')?.textContent.includes('已选 2 词'),'select two')
+      document.querySelector('[aria-label="开始训练"]').click()
       for(let i=0;i<18;i++){
         if(input()&&start&&end&&running())break
         document.title=JSON.stringify([!!input(),start,end,voice,document.querySelector('.dlab-clock')?.textContent,synth.getVoices().length,document.querySelector('.dlab')?.innerText.slice(-90)])
@@ -505,12 +538,14 @@ extension Lab {
       }
       location.hash='/ielts/mistakes'
       await until(()=>document.body.innerText.includes('orchard trees'),'mistakes list')
+      localStorage.setItem('irl-dictation-rhythm-v1',JSON.stringify({delay:0,replay:'wrong',meanings:true}))
       location.hash='/ielts/dictation'
-      await until(()=>find('我的词表与经典记录'),'dictation route')
-      find('我的词表与经典记录').click()
-      await until(()=>find('经典听写模式'),'classic entry')
-      find('经典听写模式').click()
-      await until(()=>find('AI 复盘词汇 · 1'),'deduplicated terms')
+      await until(()=>find('练法 / 单项'),'dictation route')
+      find('练法 / 单项').click()
+      await until(()=>find('练法 / 单项').getAttribute('aria-expanded')==='true','dictation menu')
+      await until(()=>find('快速连续听写'),'speed entry')
+      find('快速连续听写').click()
+      await until(()=>document.querySelector('.studio')&&find('AI 复盘词汇 · 1'),'deduplicated terms')
       const synth=window.speechSynthesis
       const speak=synth.speak.bind(synth)
       synth.speak=u=>{
@@ -537,8 +572,9 @@ extension Lab {
         await until(()=>tested.length>n,'short dictionary')
         if(!tested[n].includes('Daniel'))throw Error('short voice')
         find('退出英式省音').click()
-        await until(()=>find('发音专项'),'sound tab')
-        find('发音专项').click()
+        const soundTab=()=>[...document.querySelectorAll('.studio button')].find(b=>b.textContent.trim()==='发音专项')
+        await until(()=>soundTab(),'sound tab')
+        soundTab().click()
         await until(()=>document.querySelectorAll('.sound-topics button').length===10,'topics')
         const list=document.querySelectorAll('.sound-topics button')
         for(const [i,count] of [15,21,16,12,7,20,11,4,11,38].entries()){
@@ -707,12 +743,14 @@ extension Lab {
       const grade=await api({op:'submit',id:read.id,revision:0,answers:{}})
       if(!grade.parts.every(p=>p.questions.every(q=>q.line==null||(p.lines||p.passage.split('\n'))[q.line])))throw Error('line')
     }
+    localStorage.setItem('irl-dictation-rhythm-v1',JSON.stringify({delay:0,replay:'wrong',meanings:true}))
     location.hash='/ielts/dictation'
-    await until(()=>find('我的词表与经典记录'),'dictation route')
-    find('我的词表与经典记录').click()
-    await until(()=>find('经典听写模式'),'classic entry')
-    find('经典听写模式').click()
-    await until(()=>find('连续')&&find('学习'),'dictation route')
+    await until(()=>find('练法 / 单项'),'dictation route')
+    find('练法 / 单项').click()
+    await until(()=>find('练法 / 单项').getAttribute('aria-expanded')==='true','dictation menu')
+    await until(()=>find('快速连续听写'),'speed entry')
+    find('快速连续听写').click()
+    await until(()=>document.querySelector('.studio')&&find('连续')&&find('学习'),'dictation route')
     const side=document.querySelector('#lab-nav')
     if(innerWidth>=960){
       const sideWidth=()=>Math.round(side.getBoundingClientRect().width)
@@ -1000,6 +1038,7 @@ extension Lab {
       ball:{attempts:1,correct:0,streak:0},
       baseball:{attempts:1,correct:0,streak:0},
     }}))
+    localStorage.setItem('irl-dictation-rhythm-v1',JSON.stringify({delay:0,replay:'wrong',meanings:true}))
     if(!window.__nativeSpeech)window.__nativeSpeech=window.speechSynthesis
     // 与 e2e/dictation-lab.spec.js 一致：必须同时替换 SpeechSynthesisUtterance。
     // 真实原生类的 .voice setter 会拒绝假 voice 对象（TypeError），audio.js 的
@@ -1017,19 +1056,24 @@ extension Lab {
       cancel(){},addEventListener(){},removeEventListener(){},
     },configurable:true})}catch{}
     location.hash='/ielts/dictation'
-    await until(()=>find('我的词表与经典记录'),'dictation access',80)
-    find('我的词表与经典记录').click()
-    const search=await until(()=>{const s=document.querySelector('input[placeholder="搜索"]');return s instanceof HTMLInputElement?s:null},'dictation search box')
+    await until(()=>document.querySelector('.ws-shelf')&&document.querySelector('[aria-label="搜索"]'),'dictation access',80)
+    const search=document.querySelector('[aria-label="搜索"]')
     mark('set search')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'ball')
     search.dispatchEvent(new Event('input',{bubbles:true}))
     await wait(200)
-    mark('find drill')
-    const drill=()=>[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('练习筛选结果'))
-    // FAIL FAST：种子必须带来 2 个实际命中（词表计数与 ▶ 行都渲染），否则立即报错
-    const hits=()=>[...document.querySelectorAll('button')].filter(b=>/^▶ (ball|baseball)$/.test(b.textContent.trim())).length
-    await until(()=>drill()&&hits()===2,'seeded 2 hits, got '+hits()+': '+document.body.innerText.slice(-160),80)
-    drill().click()
+    mark('find shelf hits')
+    const hits=()=>[...document.querySelectorAll('.ws-row .ws-word')].filter(w=>/^(ball|baseball)$/.test(w.textContent.trim())).length
+    // FAIL FAST：种子必须带来 2 个真实命中；显式勾选后从词表开始训练
+    await until(()=>hits()===2,'seeded 2 hits, got '+hits()+': '+document.body.innerText.slice(-160),80)
+    for(const label of ['选择 ball','选择 baseball']){
+      const box=document.querySelector('[aria-label="'+label+'"]')
+      if(!box)throw Error('missing '+label)
+      box.click()
+    }
+    await until(()=>document.querySelector('.ws-selected-note')?.textContent.includes('已选 2 词'),'selected 2 shelf words',80)
+    if(!/本次训练 2 词/.test(document.querySelector('.ws-train-count')?.getAttribute('aria-label')||''))throw Error('train count')
+    document.querySelector('[aria-label="开始训练"]').click()
     const input=()=>document.querySelector('[aria-label="听写答案"]')
     const currentRow=()=>document.querySelector('.dlab-row.dlab-current')
     await until(()=>input()&&document.querySelector('.dlab-clock[data-running="true"]'),'dictation running',80)

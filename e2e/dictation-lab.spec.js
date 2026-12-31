@@ -43,9 +43,17 @@ async function installLabHarness(page) {
 
 test('听写实验室：错一次就地反馈 → 先练到这里 → 跟写强化 / 复制给 AI → 直接重听写 → 越刷越少 → 轮次回看', async ({ page }) => {
   test.setTimeout(90_000)
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {})
+  await page.addInitScript(() => {
+    let localCopy = ''
+    Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{
+      writeText:async value=>{localCopy=value}, readText:async()=>localCopy,
+    } })
+  })
   await installLabHarness(page)
   await page.goto('/ielts/dictation', { waitUntil: 'domcontentloaded' })
+  await page.evaluate(() => localStorage.setItem('irl-dictation-rhythm-v1', JSON.stringify({delay:0,replay:'wrong'})))
+  await page.getByLabel('首字母', { exact:true }).selectOption('D')
+  await page.getByRole('button', { name: '开始训练' }).click()
   const input = page.getByLabel('听写答案')
   await expect(input).toBeVisible()
   await page.clock.runFor(350)
@@ -197,9 +205,13 @@ test('听写实验室：错一次就地反馈 → 先练到这里 → 跟写强�
 
   // 10. 完成并保存 → 空闲页 → 复习计划里可回看第 1 轮并试听全部 3 个已答词。
   await page.getByRole('button', { name: '完成', exact: true }).click()
+  await expect(page.locator('.ws-shelf')).toBeVisible()
+  await page.getByRole('button',{name:'练法 / 单项'}).click()
+  await page.getByRole('button',{name:'手动分轮'}).click()
   await expect(page.locator('.idle')).toBeVisible()
   await expect(page.locator('.idle-rounds')).toContainText('第 3 轮')
-  await page.getByRole('button', { name: '复习计划', exact: true }).click()
+  await page.getByRole('button',{name:'练法 / 单项'}).click()
+  await page.locator('.desk-menu').getByRole('button', { name: '复习计划', exact: true }).click()
   await expect(page.locator('.hist')).toBeVisible()
   await page.getByLabel('回看轮次').selectOption({ index: 2 })
   await expect(page.locator('.hist-row')).toHaveCount(3)

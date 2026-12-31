@@ -1,3 +1,4 @@
+import { readRhythm } from './rhythm.js'
 import { pronounce } from '../domain/speedDictation.js'
 // Session engine for the dictation lab: round lifecycle, playback sequence,
 // timers, persistence. Audio callbacks are guarded by a monotonically
@@ -35,7 +36,7 @@ export function elapsedOf(item, at = Date.now()) {
   return (item.elapsed || 0) + (item.timerRunning && item.timerStart ? Math.max(0, at - item.timerStart) : 0)
 }
 
-export function useDictationLab() {
+export function useDictationLab({ autoStart = true } = {}) {
   const speech = useSpeech()
   const speechRef = useRef(speech)
   speechRef.current = speech
@@ -47,6 +48,13 @@ export function useDictationLab() {
   const noticeTimer = useRef(null)
   const [saveError, setSaveError] = useState(false)
   const playTokenRef = useRef(0)
+  const holdRef = useRef(null)
+  // Never reuse a completion callback after pausing or changing the active word.
+  const clearHold = useCallback(() => {
+    clearTimeout(holdRef.current?.timer)
+    clearTimeout(holdRef.current?.watchdog)
+    holdRef.current = null
+  }, [])
   const gapTimerRef = useRef(null)
   const bootRef = useRef(false)
   const mountedRef = useRef(true)
@@ -62,10 +70,11 @@ export function useDictationLab() {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      clearHold()
       if (noticeTimer.current) clearTimeout(noticeTimer.current)
       if (gapTimerRef.current) clearTimeout(gapTimerRef.current)
     }
-  }, [])
+  }, [clearHold])
 
   const commit = useCallback((nextOrFn) => {
     const prev = stateRef.current
@@ -78,13 +87,14 @@ export function useDictationLab() {
   }, [])
 
   const cancelAudio = useCallback(() => {
+    clearHold()
     playTokenRef.current += 1
     if (gapTimerRef.current) {
       clearTimeout(gapTimerRef.current)
       gapTimerRef.current = null
     }
     speechRef.current.cancel()
-  }, [])
+  }, [clearHold])
 
   // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -136,6 +146,7 @@ export function useDictationLab() {
   }
 
   function advanceRound(round) {
+    delete round.hold
     round.paused = false
     round.pauseReason = ''
     round.feedbackOpen = false
@@ -150,7 +161,65 @@ export function useDictationLab() {
     return false
   }
 
-  function playFeedback(roundId, index) {
+  // A practice answer stays on its own line until both the optional dwell
+  // and the spoken word finish. Feedback never increments the attempt counters.
+  function holdAnswer(st, round, waitForClip = false) {
+    const index = round.cursor
+    const item = round.items[index]
+    const prefs = readRhythm()
+    const delay = round.hold?.remaining ?? prefs.delay
+    const replay = round.hold?.replay ?? (prefs.replay === 'always')
+    const deadline = Date.now() + Math.max(0, delay)
+    clearHold()
+    clearTimeout(gapTimerRef.current)
+    gapTimerRef.current = null
+    item.timerRunning = false
+    item.timerStart = null
+    item.sounding = false
+    round.hold = { remaining: delay, replay }
+    round.feedbackOpen = true
+    const gate = { deadline, timer: null, watchdog: null, voiceDone: false, waiting: waitForClip }
+    holdRef.current = gate
+    commitRound(st, round)
+    const valid = () => {
+      const current = stateRef.current.activeRound
+      return mountedRef.current && holdRef.current === gate && current?.id === round.id &&
+        current.cursor === index && !current.paused && current.stage === 'answering'
+    }
+    const finish = () => {
+      if (!valid() || delay < 0 || !gate.voiceDone) return
+      const left = deadline - Date.now()
+      if (left > 0) gate.timer = setTimeout(finish, left)
+      else continueAfterWrong()
+    }
+    const done = () => {
+      if (!valid() || gate.voiceDone) return
+      gate.voiceDone = true
+      clearTimeout(gate.watchdog)
+      finish()
+    }
+    gate.afterFirst = () => {
+      if (!valid()) return
+      gate.waiting = false
+      if (!replay) return done()
+      playFeedback(round.id, index, done)
+    }
+    if (waitForClip || replay) gate.watchdog = setTimeout(done, 30000)
+    if (!waitForClip) gate.afterFirst()
+  }
+
+  function replayHeld() {
+    const st = stateRef.current
+    const r = st.activeRound
+    if (!r?.hold || r.paused || holdRef.current?.waiting) return
+    const round = copyRound(r)
+    const remaining = r.hold.remaining < 0 ? -1 : Math.max(0, (holdRef.current?.deadline ?? Date.now()) - Date.now())
+    round.hold = { remaining, replay: true }
+    holdAnswer(st, round)
+  }
+
+  function playFeedback(roundId, index, done) {
+    if (!done && readRhythm().replay === 'off') return
     const st = stateRef.current
     const round = st.activeRound
     if (!round || round.id !== roundId) return
@@ -164,6 +233,7 @@ export function useDictationLab() {
     }
     speechRef.current.cancel()
     speechRef.current.speak(item.category==='number'?pronounce({say:item.word}):item.word, {
+      onEnd: done, onError: done,
       word: item.word,
       accent: cfg.accent,
       offset: cfg.offset,
@@ -235,10 +305,12 @@ export function useDictationLab() {
       },
       onEnd: () => {
         if (!alive(token, roundId, index)) return
+        if (holdRef.current?.waiting) return holdRef.current.afterFirst()
         afterPlayEnd(roundId, index, token, manual)
       },
       onError: reason => {
         if (!alive(token, roundId, index)) return
+        if (holdRef.current?.waiting) return holdRef.current.afterFirst()
         handleAudioError(roundId, index, reason)
       },
     })
@@ -386,6 +458,7 @@ export function useDictationLab() {
     const round0 = st.activeRound
     if (!round0 || round0.stage !== 'answering' || round0.paused) return
     const idx = round0.cursor
+    if (round0.hold) return continueAfterWrong()
     const item0 = round0.items[idx]
     if (!item0 || item0.resolved) return
     const at = Date.now()
@@ -438,6 +511,7 @@ export function useDictationLab() {
     item.timerRunning = false
     item.timerStart = null
     item.sounding = false
+    if (correct && round.mode === 'practice') return holdAnswer(st, round, !!item0.sounding)
     cancelAudio()
 
     if (correct) {
@@ -545,7 +619,7 @@ export function useDictationLab() {
   function changeDraft(value, { composing = false, pasted = false } = {}) {
     const st = stateRef.current
     const round0 = st.activeRound
-    if (!round0 || round0.stage !== 'answering' || round0.paused) return
+    if (!round0 || round0.stage !== 'answering' || round0.paused || round0.hold) return
     const idx = round0.cursor
     const item0 = round0.items[idx]
     if (!item0 || item0.resolved) return
@@ -581,14 +655,7 @@ export function useDictationLab() {
         item.timerRunning = false
         item.timerStart = null
         item.sounding = false
-        item.resolved = true
-        item.resolvedAt = at
-        cancelAudio()
-        const finished = advanceRound(round)
-        commitRound(st, round)
-        if (!finished) beginItem(round.id, round.cursor)
-        else setNow(at)
-        return
+        return holdAnswer(st, round, !!item0.sounding)
       }
       if (item.firstAnswer !== null && !item.firstCorrect) {
         item.corrected = true
@@ -596,14 +663,7 @@ export function useDictationLab() {
         item.timerRunning = false
         item.timerStart = null
         item.sounding = false
-        item.resolved = true
-        item.resolvedAt = at
-        cancelAudio()
-        const finished = advanceRound(round)
-        commitRound(st, round)
-        if (!finished) beginItem(round.id, round.cursor)
-        else setNow(at)
-        return
+        return holdAnswer(st, round, !!item0.sounding)
       }
     }
     commitRound(st, round)
@@ -632,7 +692,7 @@ export function useDictationLab() {
     const round0 = st.activeRound
     if (!round0 || round0.stage !== 'answering' || round0.paused) return false
     const item0 = round0.items[round0.cursor]
-    if (!item0 || item0.resolved || item0.firstAnswer !== null) return false
+    if (!item0 || item0.resolved) return false
     const at = Date.now()
     const round = copyRound(round0)
     const item = round.items[round.cursor]
@@ -645,6 +705,10 @@ export function useDictationLab() {
     item.sounding = false
     round.paused = true
     round.pauseReason = 'preview'
+    if (round.hold && holdRef.current && round.hold.remaining >= 0) {
+      round.hold = { ...round.hold, remaining: Math.max(0, holdRef.current.deadline - at),
+        replay: round.hold.replay && !holdRef.current.voiceDone }
+    }
     cancelAudio()
     commitRound(st, round)
     setNow(at)
@@ -696,6 +760,7 @@ export function useDictationLab() {
     if (round.paused) {
       round.paused = false
       round.pauseReason = ''
+      if (round.hold) return holdAnswer(st, round)
       if (item.firstAnswer !== null) {
         commitRound(st, round)
         return
@@ -730,15 +795,22 @@ export function useDictationLab() {
     const st = stateRef.current
     const round0 = st.activeRound
     if (!round0 || round0.stage !== 'answering') return
-    const resolved = round0.items.filter(item => item.resolved).length
-    if (!resolved) {
-      notify('还没有已作答的题，至少完成一题再结算。', 'warn')
-      return
-    }
     cancelAudio()
     const at = Date.now()
     const round = copyRound(round0)
-    const cur = round.items[round.cursor]
+    let cur = round.items[round.cursor]
+    if (cur && !cur.resolved && cur.firstAnswer !== null) {
+      cur.resolved = true
+      cur.resolvedAt = at
+      cur.sounding = false
+      delete round.hold
+      cur = round.items[++round.cursor]
+    }
+    const resolved = round.items.filter(item => item.resolved).length
+    if (!resolved) {
+      commit({ ...st, activeRound: null, parkedRound: round })
+      return
+    }
     if (cur && !cur.resolved) {
       cur.sounding = false
       cur.timerRunning = false
@@ -802,7 +874,7 @@ export function useDictationLab() {
     let entries = [...(spec.entries || [])]
     // Cross-round adjacency guard: the last word of the previous round should
     // not become the first word of the next round.
-    if (prevRound && entries.length > 1) {
+    if (!spec.preserveOrder && prevRound && entries.length > 1) {
       const lastId = [...prevRound.items].reverse().find(item => item.resolved)?.wordId
       if (lastId && entries[0].id === lastId) entries = [...entries.slice(1), entries[0]]
     }
@@ -821,6 +893,25 @@ export function useDictationLab() {
     setNow(Date.now())
     beginItem(round.id, 0)
     return true
+  }
+
+  function startFromShelf(entries, mode = 'practice') {
+    if (!entries?.length) return false
+    const { settings } = stateRef.current
+    return startSpec({ entries, mode, origin: 'initial', preserveOrder: true,
+      plannedReplays: mode === 'test' ? 1 : settings.plannedReplays, note: '我的词表' })
+  }
+
+  function resumeParked() {
+    const st = stateRef.current
+    if (!st.parkedRound || st.activeRound) return
+    const round = copyRound(st.parkedRound)
+    round.wordsBefore = clone(st.words)
+    round.queueBefore = [...st.queue]
+    round.paused = false
+    round.items[round.cursor].needsResume = false
+    commit({ ...st, parkedRound: null, activeRound: round })
+    beginItem(round.id, round.cursor)
   }
 
   function trainLegacy(entries) {
@@ -1250,8 +1341,8 @@ export function useDictationLab() {
       item.timerRunning = false
       item.timerStart = null
     }
-    round.paused = false
-    round.pauseReason = ''
+    round.paused = !!round.hold
+    round.pauseReason = round.hold ? 'feedback' : ''
     commit({ ...st, activeRound: round })
   }
 
@@ -1261,7 +1352,7 @@ export function useDictationLab() {
     const st = stateRef.current
     if (st.activeRound) {
       restoreActive()
-    } else if (!(st.rounds || []).length) {
+    } else if (autoStart && !st.parkedRound && !(st.rounds || []).length) {
       startFreshRound({})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1279,7 +1370,7 @@ export function useDictationLab() {
     submitEnter, changeDraft, skipCurrent, continueAfterWrong, revealAnswer,
     replayCurrent, previewFromRound, playOne, resumeCurrent, retryWithAccent, setReplays,
     settleActive, resumePartial, endAndSave,
-    trainLegacy, pauseForPreview, startFreshRound, startShrinkRound, startMixedRound, startRetestRound, startVoiceRetestRound,
+    trainLegacy, startFromShelf, resumeParked, replayHeld, pauseForPreview, startFreshRound, startShrinkRound, startMixedRound, startRetestRound, startVoiceRetestRound,
     startShrinkFromQueue,
     setCause, toggleRemoved, toggleFavorite, addMixedToQueue, undoAudioReport, scheduleWord, setNextPlan,
     importCustomWords, updateSettings, resetAll, addContextTest, addPairLog,

@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ACCENTS, diffParts } from './core.js'
 import { WORD_BY_ID } from './data.js'
+import { meaningFor } from './meaning.js'
+import { RhythmControls } from './Rhythm.jsx'
+import { readRhythm } from './rhythm.js'
 import { elapsedOf } from './useDictationLab.js'
 import { itemTag, pad2 } from './uiHelpers.js'
 
@@ -96,15 +99,20 @@ function ListenMenu({ lab, item, round }) {
   )
 }
 
-function AnsweredRow({ lab, item, index, round, rowRef }) {
+function AnsweredRow({ lab, item, index, round, rowRef, showMeanings }) {
   const tag = itemTag(item, lab.settings)
   const fav = (lab.state.favorites || []).includes(item.wordId)
   const wrong = !item.skipped && !item.firstCorrect
-  // Test mode settles the whole round at once: wrong/skipped words stay masked
-  // until settlement, so Tab/skip cannot leak the answer mid-round.
-  const blind = round.mode === 'test' && round.stage === 'answering' && !item.firstCorrect
+  // Test mode settles the whole round at once: every previous answer stays masked
+  // until settlement, so Tab/skip and controls cannot leak the word mid-round.
+  const blind = round.mode === 'test' && round.stage === 'answering'
+  if (blind) return <li className="dlab-row dlab-answered">
+    <div className="dlab-idx">{pad2(index + 1)}</div>
+    <span className="dlab-mask" aria-label="测试结束后揭晓">已提交</span>
+  </li>
+  const meaning = !blind && showMeanings ? meaningFor(item.word, item.meaning) : ''
   return (
-    <li className="dlab-row dlab-answered" ref={rowRef} data-word-id={item.wordId} data-tone={tag.tone}>
+    <li className="dlab-row dlab-answered" ref={rowRef} data-word-id={blind ? undefined : item.wordId} data-tone={tag.tone}>
       <div className="dlab-idx">{pad2(index + 1)}</div>
       <div className="dlab-answer">
         <div className="dlab-answer-line">
@@ -119,7 +127,7 @@ function AnsweredRow({ lab, item, index, round, rowRef }) {
           )}
         </div>
         <div className="dlab-answer-meta">
-          {!blind && item.meaning && <span className="dlab-meaning">{item.meaning}</span>}
+          {meaning && <span className="dlab-meaning">{meaning}</span>}
           {item.cause && <span className="dlab-mini-tag">{item.cause}</span>}
           {item.audioSuspect && <span className="dlab-mini-tag warn">音频待核</span>}
           {item.early && <span className="dlab-mini-tag">提前完成</span>}
@@ -134,7 +142,7 @@ function AnsweredRow({ lab, item, index, round, rowRef }) {
             type="button"
             className="dlab-star"
             aria-pressed={fav}
-            aria-label={fav ? `取消收藏 ${item.word}` : `收藏 ${item.word}`}
+            aria-label={blind ? (fav ? '取消收藏' : '收藏') : (fav ? `取消收藏 ${item.word}` : `收藏 ${item.word}`)}
             onClick={() => lab.toggleFavorite(item.wordId)}
           >
             {fav ? '★' : '☆'}
@@ -175,16 +183,24 @@ export default function RoundView({ lab }) {
   const resolvedCount = round.items.filter(entry => entry.resolved).length
   const total = round.items.length
   const isTest = round.mode === 'test'
+  const hold = !!round.hold && !!item
+  let streak = 0
+  if (hold && item.firstCorrect) {
+    for (let i = index; i >= 0 && round.items[i].firstCorrect; i--) streak++
+  }
+  const showMeanings = readRhythm().meanings
   const unlimited = round.unlimited || round.plannedReplays === Infinity
   const plannedLabel = unlimited ? '∞' : String(round.plannedReplays)
 
   const openAnswer = !!item && item.firstAnswer !== null && !item.resolved
+  const feedbackOpen = openAnswer || hold
   const waitingResume = !!item && item.needsResume && !item.resolved && !round.paused
   const paused = !!round.paused
   const elapsed = item ? elapsedOf(item, now) : 0
   const remaining = item ? Math.max(0, item.budgetMs - elapsed) : 0
   const pct = item ? Math.min(1, elapsed / item.budgetMs) : 0
-  const timeoutOpen = openAnswer && !isTest && item.expired && !item.revealed && !item.firstCorrect
+  const timeoutOpen = openAnswer && !hold && !isTest && item.expired && !item.revealed && !item.firstCorrect
+  const currentMeaning = item && showMeanings ? meaningFor(item.word, item.meaning) : ''
 
   // Reset transient UI when the round or question changes.
   useEffect(() => {
@@ -208,7 +224,7 @@ export default function RoundView({ lab }) {
     return () => window.removeEventListener('scroll', handler)
   }, [layout, round.id])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (layout !== 'list') {
       awayRef.current = false
       setAway(false)
@@ -217,15 +233,16 @@ export default function RoundView({ lab }) {
     if (awayRef.current) return
     const el = currentRowRef.current
     if (!el) return
+    const rect = el.getBoundingClientRect()
+    if (rect.top >= 106 && rect.bottom <= window.innerHeight - 76) return
     scrollGuardRef.current = Date.now() + 650
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
   }, [round.cursor, round.id, layout])
 
-  useEffect(() => {
-    if (paused || waitingResume) return undefined
-    if (layout === 'list' && awayRef.current) return undefined
-    const timer = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 30)
-    return () => clearTimeout(timer)
+  useLayoutEffect(() => {
+    if (paused || waitingResume) return
+    if (layout === 'list' && awayRef.current) return
+    inputRef.current?.focus({ preventScroll: true })
   }, [round.cursor, round.id, paused, waitingResume, layout, item?.revealed])
 
   const changeLayout = next => {
@@ -236,21 +253,25 @@ export default function RoundView({ lab }) {
     } catch {
       /* preference only */
     }
-    setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 40)
   }
 
   const backToCurrent = () => {
     awayRef.current = false
     setAway(false)
     scrollGuardRef.current = Date.now() + 650
-    currentRowRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 80)
+    currentRowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    inputRef.current?.focus({ preventScroll: true })
   }
 
   const replay = () => {
     if (!item || item.resolved || paused || waitingResume) return
+    if (hold) {
+      lab.replayHeld()
+      return
+    }
     if (item.firstAnswer !== null) {
       lab.playOne(item.word, {
+        word: item.word,
         accent: item.accent || round.accent || settings.accent,
         offset: item.voiceOffset || 0,
         rate: settings.rate,
@@ -276,7 +297,7 @@ export default function RoundView({ lab }) {
       if (paused || waitingResume) return
       // In practice feedback (incl. timeout-open), Enter means 继续 — same as the button;
       // the first answer stays frozen and typing the correct word still auto-corrects.
-      if (openAnswer && !isTest) lab.continueAfterWrong()
+      if (hold || (openAnswer && !isTest)) lab.continueAfterWrong()
       else lab.submitEnter()
       return
     }
@@ -322,6 +343,9 @@ export default function RoundView({ lab }) {
     .find(({ entry }) => entry.resolved)
 
   const answered = round.items.map((entry, i) => ({ entry, i })).filter(({ entry }) => entry.resolved)
+  const windowPad = 12
+  const lo = total > 80 ? Math.max(0, index - windowPad) : 0
+  const hi = total > 80 ? Math.min(total - 1, index + windowPad) : total - 1
 
   const statusLabel = paused
     ? (round.pauseReason === 'audio' ? '音频不可用，已暂停' : '已暂停')
@@ -342,7 +366,8 @@ export default function RoundView({ lab }) {
       className="dlab-row dlab-current"
       ref={currentRowRef}
       data-current="true"
-      data-open={openAnswer ? 'true' : 'false'}
+      data-success={hold || undefined}
+      data-open={feedbackOpen ? 'true' : 'false'}
       data-expired={item?.expired ? 'true' : 'false'}
       aria-current="step"
     >
@@ -351,7 +376,7 @@ export default function RoundView({ lab }) {
         <span className="dlab-idx-total">/ {pad2(total)}</span>
       </div>
       <div className="dlab-current-main">
-        {!openAnswer && (
+        {!feedbackOpen && (
           <div className="dlab-now">
             <span className="dlab-live-dot" data-on={item?.sounding && !paused} aria-hidden="true"><i /><i /><i /><i /></span>
             <span className="dlab-now-label" aria-live="polite">{statusLabel}</span>
@@ -365,25 +390,32 @@ export default function RoundView({ lab }) {
           </div>
         )}
 
-        {openAnswer && (
+        {feedbackOpen && (
           <div className="dlab-feedback" role="status" aria-live="polite">
-            {timeoutOpen ? (
+            {hold ? (
+              <div className="dlab-feedback-line">
+                <strong className="dlab-correct">{item.firstCorrect ? (streak >= 2 ? '✓ 连对 ' + streak + ' 词' : '✓ 正确') : '✓ 已订正'}</strong>
+                {' '}
+                <strong>{item.word}</strong>
+                {currentMeaning && <span className="dlab-meaning"> · {currentMeaning}</span>}
+              </div>
+            ) : timeoutOpen ? (
               <div className="dlab-feedback-line">
                 <span className="dlab-feedback-note">已超时：输入已保留，可以继续盲写；或看答案后订正。</span>
               </div>
             ) : item.skipped ? (
-              <div className="dlab-feedback-line">已跳过，正确词：<strong className="dlab-correct">{item.word}</strong>{item.meaning && <span className="dlab-meaning"> · {item.meaning}</span>}</div>
+              <div className="dlab-feedback-line">已跳过，正确词：<strong className="dlab-correct">{item.word}</strong>{currentMeaning && <span className="dlab-meaning"> · {currentMeaning}</span>}</div>
             ) : item.firstCorrect ? (
               <div className="dlab-feedback-line">
                 <strong className="dlab-correct">{item.word}</strong>
-                <span className="dlab-meaning"> · {item.meaning}</span>
+                {currentMeaning && <span className="dlab-meaning"> · {currentMeaning}</span>}
                 <span className="dlab-feedback-note">时间到：拼写正确，但超时不计入限时首答。</span>
               </div>
             ) : (
               <>
                 <div className="dlab-feedback-line">
                   <DiffVisual word={item.word} typed={item.firstAnswer} />
-                  {item.meaning && <span className="dlab-meaning">{item.meaning}</span>}
+                  {currentMeaning && <span className="dlab-meaning">{currentMeaning}</span>}
                 </div>
                 <p className="dlab-feedback-note">
                   {item.expired || item.revealed ? '已看答案，本题首答锁定；订正记为「已订正」。' : '听错了？对照高亮，在输入框改成正确拼写会自动继续；或直接「继续」。'}
@@ -398,7 +430,7 @@ export default function RoundView({ lab }) {
                   aria-keyshortcuts={settings.shortcuts ? 'ArrowDown' : undefined}
                   onClick={() => {
                     lab.revealAnswer()
-                    setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0)
+                    inputRef.current?.focus({ preventScroll: true })
                   }}
                 >
                   看答案{settings.shortcuts && <kbd>↓</kbd>}
@@ -419,6 +451,7 @@ export default function RoundView({ lab }) {
             aria-keyshortcuts="Enter"
             placeholder={openAnswer ? '改成正确拼写会自动继续' : isTest ? '听到什么写什么（不即时判对错）' : '听到什么写什么'}
             value={item?.draft ?? ''}
+            readOnly={hold}
             disabled={paused || waitingResume || !item || item.resolved}
             onChange={event => lab.changeDraft(event.target.value, { composing: composingRef.current })}
             onCompositionStart={() => {
@@ -455,7 +488,7 @@ export default function RoundView({ lab }) {
         </div>
 
         <div className="dlab-current-actions">
-          {openAnswer ? (
+          {feedbackOpen ? (
             <>
               <button type="button" className="dlab-btn subtle" onClick={replay}>
                 ↻ 再听 <kbd>Shift</kbd>
@@ -480,14 +513,14 @@ export default function RoundView({ lab }) {
             </>
           )}
           <span className="dlab-current-note">
-            {isTest ? '测试模式：交卷后统一揭晓，不即时提示。' : openAnswer ? '首答不改分：写对记为「已订正」。' : '完整匹配会自动过题；Enter 可随时检查。'}
+            {isTest ? '测试模式：交卷后统一揭晓，不即时提示。' : hold ? (item.corrected ? '订正完成，保留首答记录。' : '按 Enter 可提前继续。') : openAnswer ? '首答不改分：写对记为「已订正」。' : '完整匹配会自动过题；Enter 可随时检查。'}
           </span>
         </div>
       </div>
       <div className="dlab-row-side dlab-current-side">
         <span className="dlab-tag" data-tone="info">{isTest ? '测试' : '练习'}</span>
         {item?.budgetMs != null && <span className="dlab-budget-label">预算 {(item.budgetMs / 1000).toFixed(1)}s</span>}
-        {!openAnswer && <span className="dlab-meta-small">播放 {item?.plays || 0} 次</span>}
+        {!feedbackOpen && <span className="dlab-meta-small">播放 {item?.plays || 0} 次</span>}
       </div>
     </div>
   )
@@ -505,6 +538,15 @@ export default function RoundView({ lab }) {
           <b>已答 {resolvedCount} / {total}</b>
         </div>
         <div className="dlab-topbar-right">
+          <RhythmControls />
+          <button
+            type="button"
+            className="dlab-btn ghost"
+            onClick={() => lab.pauseForPreview()}
+            disabled={paused || waitingResume || !item || item.resolved}
+          >
+            暂停
+          </button>
           <div className="dlab-seg" role="group" aria-label="显示方式">
             <button type="button" aria-pressed={layout === 'list'} onClick={() => changeLayout('list')}>列表</button>
             <button type="button" aria-pressed={layout === 'focus'} onClick={() => changeLayout('focus')}>专注</button>
@@ -524,7 +566,7 @@ export default function RoundView({ lab }) {
                 ? (ACCENTS.some(acc => lab.accentCounts?.[acc.lang] > 0)
                   ? '换一个可用口音/声线重试；未播放的题不计入限时统计。'
                   : '系统里还没有可用的英语合成声线。安装后重试；未播放的题不计入限时统计，也可跳过或直接输入。')
-                : '试听完旧词后，点「继续」才会恢复本题的语音与计时。'}
+                : '点「继续」从原进度恢复。'}
             </span>
           </div>
           {round.pauseReason === 'audio' && (
@@ -552,12 +594,14 @@ export default function RoundView({ lab }) {
 
       {layout === 'list' ? (
         <ol className="dlab-list" aria-label="本轮词条">
-          {round.items.map((entry, i) => {
+          {round.items.slice(lo, hi + 1).map((entry, offset) => {
+            const i = lo + offset
             if (i < index) {
               if (!entry.resolved) return null
-              return <AnsweredRow key={`${round.id}-${i}`} lab={lab} item={entry} index={i} round={round} />
+              return <AnsweredRow key={`${round.id}-${i}`} lab={lab} item={entry} index={i} round={round} showMeanings={showMeanings} />
             }
-            if (i === index) return <li key={`${round.id}-${i}`} className="dlab-current-slot">{currentCard}</li>
+            if (i === index) return <li key={`${round.id}-current`} className="dlab-current-slot">{currentCard}</li>
+            if (isTest) return null
             return <FutureRow key={`${round.id}-${i}`} index={i} />
           })}
         </ol>
@@ -568,7 +612,7 @@ export default function RoundView({ lab }) {
             <div className="dlab-focus-prev">
               <span className="dlab-focus-cap">上一题</span>
               <ol className="dlab-list dlab-list-compact">
-                <AnsweredRow lab={lab} item={prevResolved.entry} index={prevResolved.i} round={round} />
+                <AnsweredRow lab={lab} item={prevResolved.entry} index={prevResolved.i} round={round} showMeanings={showMeanings} />
               </ol>
             </div>
           )}
@@ -579,7 +623,7 @@ export default function RoundView({ lab }) {
             {showAll && (
               <ol className="dlab-list dlab-list-compact" aria-label="本轮已答记录">
                 {answered.map(({ entry, i }) => (
-                  <AnsweredRow key={`${round.id}-focus-${i}`} lab={lab} item={entry} index={i} round={round} />
+                  <AnsweredRow key={`${round.id}-focus-${i}`} lab={lab} item={entry} index={i} round={round} showMeanings={showMeanings} />
                 ))}
                 {!answered.length && <li className="dlab-empty-line">还没有已答记录。</li>}
               </ol>

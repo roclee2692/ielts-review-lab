@@ -250,6 +250,9 @@ test('答案册和自己的答案一个框；题集库重做只补答案；错�
 test('听写训练：首屏列表练习，第一次错就地反馈，先练到这里只统计已作答题', async ({ page }) => {
   await stubDictationSpeech(page)
   await page.goto('/ielts/dictation', { waitUntil: 'domcontentloaded' })
+  await page.evaluate(() => localStorage.setItem('irl-dictation-rhythm-v1', JSON.stringify({delay:0,replay:'wrong'})))
+  await page.getByLabel('首字母', { exact:true }).selectOption('D')
+  await page.getByRole('button', { name: '开始训练' }).click()
   const input = page.getByLabel('听写答案')
   await expect(input).toBeVisible()
   await page.clock.runFor(350)

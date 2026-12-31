@@ -1,6 +1,14 @@
+import {beforeEach,afterEach} from 'vitest'
 import {it,expect,vi} from 'vitest'
 import {render,screen,fireEvent,act} from '@testing-library/react'
 import SpeedDictation from './SpeedDictation.jsx'
+
+// The legacy immediate-feedback suite exercises the explicit zero-dwell mode.
+function instant() {
+  localStorage.setItem('irl-dictation-rhythm-v1', JSON.stringify({ delay:0, replay:'off' }))
+}
+beforeEach(instant)
+afterEach(() => { localStorage.removeItem('irl-dictation-rhythm-v1'); localStorage.removeItem('irl-speed-dictation-resume-v1') })
 
 it('counts from audio end, advances on timeout and saves the actual edit count',()=>{
   vi.useFakeTimers()
@@ -127,7 +135,7 @@ it('uses only Daniel for short forms and checks complete spellings',()=>{
   const play=vi.fn(u=>u.onstart?.())
   vi.stubGlobal('speechSynthesis',{cancel:vi.fn(),speak:play,getVoices:()=>voices})
   vi.stubGlobal('SpeechSynthesisUtterance',class {constructor(text){this.text=text}})
-  localStorage.clear()
+  localStorage.clear(); instant()
   const page=render(<SpeedDictation custom={[]} voiceName="Samantha" rate={0.85}/>)
   try{
     fireEvent.click(screen.getByText('英式省音 · 6 词'))
@@ -141,6 +149,11 @@ it('uses only Daniel for short forms and checks complete spellings',()=>{
     fireEvent.change(field,{target:{value:u.text.slice(0,-1)}})
     expect(play).toHaveBeenCalledTimes(1)
     fireEvent.change(field,{target:{value:u.text}})
+    // Record early input, then wait for completion. A stale second callback cannot double-submit.
+    expect(play).toHaveBeenCalledTimes(1)
+    act(()=>u.onend())
+    expect(play).toHaveBeenCalledTimes(2)
+    act(()=>u.onend())
     expect(play).toHaveBeenCalledTimes(2)
     const row=JSON.parse(localStorage.getItem('irl-speed-dictation-v1')).rows[0]
     expect(row).toMatchObject({word:u.text,correct:true,reduction:true,accent:'en-GB'})
@@ -164,7 +177,7 @@ it('searches across sections and drills the selected words without IPA or gloss 
   const play=vi.fn(u=>u.onstart?.())
   vi.stubGlobal('speechSynthesis',{cancel:vi.fn(),speak:play,getVoices:()=>[voice]})
   vi.stubGlobal('SpeechSynthesisUtterance',class {constructor(text){this.text=text}})
-  localStorage.clear()
+  localStorage.clear(); instant()
   const page=render(<SpeedDictation custom={[]} accent="en-AU" voiceName="Karen" rate={0.85}/>)
   try{
     fireEvent.click(screen.getByText('发音专项'))
@@ -199,7 +212,7 @@ it('shuffles by default, ignores Shift chords, retries Tab, coaches three times 
   const play=vi.fn(u=>{u.onstart();u.onend()})
   vi.stubGlobal('speechSynthesis',{cancel:vi.fn(),speak:play,getVoices:()=>[{lang:'en-US',localService:true}]})
   vi.stubGlobal('SpeechSynthesisUtterance',class {constructor(text){this.text=text}})
-  localStorage.clear()
+  localStorage.clear(); instant()
   const page=render(<SpeedDictation custom={[]} known={{audience:{attempts:1,correct:0}}}/>)
   const field=()=>screen.getByLabelText('即时拼写答案')
   const key=(key,shiftKey=false)=>fireEvent.keyDown(field(),{key,shiftKey})
@@ -246,7 +259,7 @@ it('lists completed attempts newest first, hides the current retry and counts th
   vi.useFakeTimers()
   vi.stubGlobal('speechSynthesis',{cancel:vi.fn(),speak:u=>{u.onstart();u.onend()},getVoices:()=>[{lang:'en-US',localService:true}]})
   vi.stubGlobal('SpeechSynthesisUtterance',class {})
-  localStorage.clear()
+  localStorage.clear(); instant()
   const page=render(<SpeedDictation custom={[]} known={{rain:{attempts:1,correct:0},snow:{attempts:1,correct:0}}}/>)
   try{
     fireEvent.click(screen.getByText('1 遍'))
@@ -281,7 +294,7 @@ it('switches layouts mid-word without restarting clock, persists focus, reveals 
   const play=vi.fn(u=>{u.onstart();u.onend()})
   vi.stubGlobal('speechSynthesis',{cancel:vi.fn(),speak:play,getVoices:()=>[{lang:'en-US',localService:true}]})
   vi.stubGlobal('SpeechSynthesisUtterance',class {})
-  localStorage.clear()
+  localStorage.clear(); instant()
   const mount=()=>render(<SpeedDictation custom={[]} known={{rain:{attempts:1,correct:0},snow:{attempts:1,correct:0},wind:{attempts:1,correct:0}}}/>)
   let page=mount()
   const click=t=>fireEvent.click(screen.getByText(t))

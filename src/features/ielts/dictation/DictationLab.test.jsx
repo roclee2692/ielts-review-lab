@@ -51,6 +51,10 @@ function installSpeech() {
 const advance = ms => act(() => { vi.advanceTimersByTime(ms) })
 const renderLab = () => {
   act(() => { view = render(<MemoryRouter><IeltsProvider><DictationLab /></IeltsProvider></MemoryRouter>) })
+  if (!screen.queryByLabelText('听写答案')) {
+    fireEvent.change(screen.getByLabelText('首字母'), { target: { value: 'D' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始训练' }))
+  }
 }
 const currentInput = () => screen.getByLabelText('听写答案')
 const saved = () => JSON.parse(localStorage.getItem('irl-dictation-lab-v1'))
@@ -59,6 +63,7 @@ const wid = value => String(value).trim().toLowerCase()
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
+  localStorage.setItem('irl-dictation-rhythm-v1', JSON.stringify({delay:0,replay:'wrong'}))
   installSpeech()
 })
 
@@ -150,6 +155,7 @@ describe('DictationLab · 首屏列表练习', () => {
     renderLab()
     advance(50)
     for (let i = 0; i < 10; i++) {
+      advance(50)
       const target = spoken[spoken.length - 1]
       fireEvent.change(currentInput(), { target: { value: target } })
       if (i < 9) expect(screen.getByText(`已答 ${i + 1} / 10`)).toBeTruthy()
@@ -295,7 +301,7 @@ describe('DictationLab · 强化跟写与直接重听写', () => {
 })
 
 describe('DictationLab · 错因诊断与建议', () => {
-  it('labels the error type on wrong rows and opens follow-write from 按建议练', () => {
+  it('keeps the cause learner-owned, supports clearing and inline follow-write', () => {
     renderLab()
     advance(50)
     const target = spoken[0]
@@ -303,10 +309,15 @@ describe('DictationLab · 错因诊断与建议', () => {
     fireEvent.keyDown(currentInput(), { key: 'Enter' })
     fireEvent.change(currentInput(), { target: { value: target } })
     fireEvent.click(screen.getByRole('button', { name: '先练到这里' }))
-    const diagnosis = document.querySelector('.settle-diagnosis')
-    expect(diagnosis.textContent).toContain('诊断：')
-    expect(diagnosis.textContent).toContain('建议：')
-    fireEvent.click(screen.getByRole('button', { name: '按建议练' }))
+    expect(saved().activeRound.items[0].cause).toBeFalsy()
+    expect(document.querySelector('.settle-diagnosis')).toBeNull()
+    fireEvent.click(screen.getByLabelText('标记 '+target+' 的错因'))
+    fireEvent.click(screen.getByRole('button',{name:'拼错了'}))
+    expect(saved().activeRound.items[0].cause).toBe('拼错了')
+    fireEvent.click(screen.getByRole('button',{name:'清除原因'}))
+    expect(saved().activeRound.items[0].cause).toBeFalsy()
+    fireEvent.click(screen.getByLabelText('标记 '+target+' 的错因'))
+    fireEvent.click(screen.getByRole('button',{name:'跟写这个词'}))
     advance(60)
     expect(screen.getByLabelText('跟写输入')).toBeTruthy()
   })
@@ -447,6 +458,7 @@ describe('DictationLab · 恢复、越刷越少与换声复测', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^继续/ })[0])
     expect(screen.getByText('已答 1 / 10')).toBeTruthy()
     for (let i = 1; i < 10; i++) {
+      advance(50)
       const target = spoken[spoken.length - 1]
       fireEvent.change(currentInput(), { target: { value: target } })
     }
@@ -470,6 +482,7 @@ describe('DictationLab · 恢复、越刷越少与换声复测', () => {
     renderLab()
     advance(50)
     for (let i = 0; i < 10; i++) {
+      advance(50)
       const target = spoken[spoken.length - 1]
       fireEvent.change(currentInput(), { target: { value: target } })
     }
@@ -482,6 +495,7 @@ describe('DictationLab · 恢复、越刷越少与换声复测', () => {
     expect(saved().rounds).toHaveLength(1)
     expect(spoken.voices[spoken.voices.length - 1]).toBe('Alex')
     for (let i = 0; i < 10; i++) {
+      advance(50)
       const target = spoken[spoken.length - 1]
       fireEvent.change(currentInput(), { target: { value: target } })
       expect(screen.getByText(`已答 ${i} / 10`)).toBeTruthy()
@@ -571,11 +585,13 @@ describe('DictationLab · 键盘与重听计数', () => {
   it('masks skipped words in test mode until settlement', () => {
     renderLab()
     advance(50)
-    // Answer one word, then leave the auto-started practice round to reach the idle panel.
+    // Answer one word, then leave the practice round to reach the idle panel.
     fireEvent.change(currentInput(), { target: { value: spoken[0] } })
     fireEvent.click(screen.getByRole('button', { name: '先练到这里' }))
     fireEvent.click(screen.getAllByRole('button', { name: /结束并保存/ })[0])
     expect(saved().activeRound).toBeNull()
+    fireEvent.click(screen.getByText('练法 / 单项'))
+    fireEvent.click(screen.getByText('手动分轮'))
     fireEvent.change(screen.getByLabelText('新一轮模式'), { target: { value: 'test' } })
     fireEvent.change(screen.getByLabelText('新一轮词数'), { target: { value: '5' } })
     fireEvent.click(screen.getByRole('button', { name: /开始列表听写/ }))
@@ -632,6 +648,7 @@ describe('DictationLab · 拼写助记', () => {
     fireEvent.keyDown(currentInput(), { key: 'Enter' })
     fireEvent.click(screen.getAllByRole('button', { name: /^继续/ })[0])
     for (let i = 1; i < 10; i++) {
+      advance(50)
       const target = spoken[spoken.length - 1]
       fireEvent.change(currentInput(), { target: { value: target } })
     }

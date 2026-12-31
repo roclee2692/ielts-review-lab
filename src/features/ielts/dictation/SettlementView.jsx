@@ -1,22 +1,40 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ACCENTS, accentLabel, aiCopyText, classifyRound, consecutiveFailures, estimateText, nextAccent, toPairTSV, toPlainList,
+  ACCENTS, accentLabel, aiCopyText, classifyRound, consecutiveFailures, diffText, estimateText, nextAccent, toPairTSV, toPlainList,
 } from './core.js'
 import { WORD_BY_ID } from './data.js'
 import { buildMixedSelection, shrinkPreview } from './store.js'
 import FollowWritePanel from './FollowWritePanel.jsx'
 import MnemonicPanel from './MnemonicPanel.jsx'
-import { copyText, diagnoseWithState, itemTag, pad2, pastWrongs } from './uiHelpers.js'
+import { meaningFor } from './meaning.js'
+import { copyText, itemTag, pad2, pastWrongs } from './uiHelpers.js'
 
 const FILTERS = [
   { id: 'all', label: '全部' },
   { id: 'wrong', label: '错词' },
+  { id: 'timeout', label: '超时' },
   { id: 'slow', label: '慢答' },
   { id: 'audio', label: '音频待核' },
 ]
+const CAUSES = ['听错了', '拼错了', '手滑', '句中漏听', '不确定', '音频可疑']
 
 function partnerOf(item) {
   return (WORD_BY_ID[item.wordId]?.confusable || []).map(id => WORD_BY_ID[id]?.word).filter(Boolean)[0]
+}
+
+function InlineDiff({ word, typed }) {
+  const d = diffText(word, typed || '')
+  return (
+    <span className="settle-diff dlab-diff" aria-label={`正确拼写 ${word}`}>
+      {d.left && <span className="dlab-diff-same">{d.left}</span>}
+      <span className="dlab-diff-change">
+        <span className="dlab-diff-got">{d.got || '∅'}</span>
+        <span className="dlab-diff-arrow"> → </span>
+        <span className="dlab-diff-want">{d.want}</span>
+      </span>
+      {d.right && <span className="dlab-diff-same">{d.right}</span>}
+    </span>
+  )
 }
 
 export default function SettlementView({ lab, onTab }) {
@@ -26,9 +44,10 @@ export default function SettlementView({ lab, onTab }) {
   const [filter, setFilter] = useState('all')
   const [selected, setSelected] = useState(() => new Set())
   const [expandedWord, setExpandedWord] = useState(null)
+  const [causeWord, setCauseWord] = useState(null)
   const [mnemonicWord, setMnemonicWord] = useState(null)
   const [followScope, setFollowScope] = useState([])
-  const [, setFollowDone] = useState({ count: 0 })
+  const [followDone, setFollowDone] = useState(0)
   const [followBanner, setFollowBanner] = useState(null)
   const [modal, setModal] = useState(null)
   const [nextMode, setNextMode] = useState(() => (lab.settings.nextStrategy === 'mixed' ? 'mixed' : 'shrink'))
@@ -40,10 +59,8 @@ export default function SettlementView({ lab, onTab }) {
   const listenShuffleRef = useRef(false)
   listenShuffleRef.current = listenShuffle
   const [player, setPlayer] = useState({ active: false, wordId: null, paused: false })
-  const [flashId, setFlashId] = useState(null)
 
   const rowRefs = useRef({})
-  const flashTimer = useRef(null)
   const playerRef = useRef({ seq: 0, timer: null, active: false, paused: false, list: [], index: 0, passes: 1, rate: 1 })
   const listenRateRef = useRef(listenRate)
   const listenPassesRef = useRef(listenPasses)
@@ -52,14 +69,16 @@ export default function SettlementView({ lab, onTab }) {
 
   const allItems = round.items.filter(item => item.resolved)
   const wrongItems = allItems.filter(item => !item.firstCorrect)
+  const timeoutItems = allItems.filter(item => item.expired)
   const slowSet = new Set(stats.slowIds)
   const slowItems = allItems.filter(item => slowSet.has(item.wordId))
   const audioItems = allItems.filter(item => item.audioSuspect || item.cause === 'audio')
-  const filteredRows = filter === 'all' ? allItems : filter === 'wrong' ? wrongItems : filter === 'slow' ? slowItems : audioItems
+  const filteredRows = filter === 'all' ? allItems : filter === 'wrong' ? wrongItems : filter === 'timeout' ? timeoutItems : filter === 'slow' ? slowItems : audioItems
   const rowSignature = filteredRows.map(item => item.wordId).join('|')
   const defaultScopeIds = stats.defaultScopeIds.filter(id => allItems.some(item => item.wordId === id))
   const selectedOrdered = allItems.filter(item => selected.has(item.wordId)).map(item => item.wordId)
   const activeScopeIds = selectedOrdered.length ? selectedOrdered : defaultScopeIds
+  const allScopeIds = allItems.map(item => item.wordId).filter(id => !(lab.state.quarantine?.[id]))
   const copyItems = selectedOrdered.length
     ? allItems.filter(item => selected.has(item.wordId))
     : defaultScopeIds.length
@@ -72,16 +91,22 @@ export default function SettlementView({ lab, onTab }) {
   }
   const queueLabel = filter === 'all'
     ? (wrongItems.length ? '连听错词' : '连听全部')
-    : filter === 'wrong' ? '连听错词' : filter === 'slow' ? '连听慢答' : '连听音频待核'
+    : filter === 'wrong' ? '连听错词' : filter === 'timeout' ? '连听超时' : filter === 'slow' ? '连听慢答' : '连听音频待核'
+
+  function meaningOf(item) {
+    const override = settings.meanings?.[item.wordId]
+    const existing = (typeof override === 'string' && override.trim()) ? override.trim() : item.meaning
+    return meaningFor(item.word, existing) || existing || ''
+  }
 
   // ── follow-write (inline strengthen) ────────────────────────────────────
   function exitFollow() {
-    const count = followDoneRef.current
+    const count = followDone
     setExpandedWord(null)
     if (count > 0 && followScope.length) setFollowBanner({ count, scopeIds: [...followScope], complete: false })
     else setFollowBanner(null)
   }
-  const followDoneRef = useRef(0)
+
 
   // ── continuous settlement playback ──────────────────────────────────────
   function stopContinuous(silent = false) {
@@ -220,14 +245,13 @@ export default function SettlementView({ lab, onTab }) {
     const st = playerRef.current
     st.seq += 1
     if (st.timer) clearTimeout(st.timer)
-    if (flashTimer.current) clearTimeout(flashTimer.current)
   }, [])
 
   // Keep the newly expanded inline practice row visible without moving the list unnecessarily.
   useEffect(() => {
     if (!expandedWord) return
     const el = rowRefs.current[expandedWord]
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    el?.scrollIntoView({ block: 'nearest' })
   }, [expandedWord])
 
   // Esc closes the preview dialog.
@@ -271,10 +295,8 @@ export default function SettlementView({ lab, onTab }) {
   function openFollowScope(scopeIds, startId) {
     if (!scopeIds.length) return
     if (playerRef.current.active) stopContinuous(true)
-    // eslint-disable-next-line react-hooks/immutability
-    followDoneRef.current = 0
     setFollowScope(scopeIds)
-    setFollowDone({ count: 0 })
+    setFollowDone(0)
     setFollowBanner(null)
     setExpandedWord(startId || scopeIds[0])
   }
@@ -292,27 +314,19 @@ export default function SettlementView({ lab, onTab }) {
     openFollowScope(scope, item.wordId)
   }
 
-  function runDiagnosis(item, diag) {
-    if (!diag) return
-    if (diag.target === 'follow') {
-      if (playerRef.current.active) stopContinuous(true)
-      openFollowScope([item.wordId], item.wordId)
+  function handlePrimaryDirect() {
+    if (!activeScopeIds.length) {
+      lab.endAndSave()
       return
     }
-    if (diag.target === 'pairs') { onTab?.('pairs'); return }
-    if (diag.target === 'sentence') { onTab?.('sentence'); return }
-    if (diag.target === 'budget') {
-      const base = Number(settings.base) || 10
-      if (base <= 8) { lab.notify('下轮基准已是 8 秒或更低，保持当前限时。', 'info'); return }
-      const delta = 8 - base
-      lab.updateSettings({ base: 8, min: Math.max(2, Number(settings.min) + delta), max: Number(settings.max) + delta })
-      lab.notify('已把下轮基准压到 8 秒（上下限同步平移），再测一次看是否稳定。', 'info')
+    if (!stats.partial) {
+      lab.startRetestRound(activeScopeIds)
       return
     }
-    if (diag.target === 'remove') { lab.toggleRemoved(item.wordId); return }
+    handlePrimaryFollow()
   }
 
-  function handlePrimary() {
+  function handlePrimaryFollow() {
     if (!activeScopeIds.length) {
       lab.endAndSave()
       return
@@ -321,16 +335,12 @@ export default function SettlementView({ lab, onTab }) {
   }
 
   function handleFollowAdvance(nextId, reason) {
-    if (reason === 'done') {
-      // eslint-disable-next-line react-hooks/immutability
-      followDoneRef.current += 1
-      setFollowDone({ count: followDoneRef.current })
-    }
+    const count = followDone + (reason === 'done' ? 1 : 0)
+    setFollowDone(count)
     if (nextId) {
       setExpandedWord(nextId)
       return
     }
-    const count = followDoneRef.current
     setExpandedWord(null)
     setFollowBanner({ count, scopeIds: [...followScope], complete: reason === 'done' })
   }
@@ -363,7 +373,6 @@ export default function SettlementView({ lab, onTab }) {
   const samePersonOk = (accentCounts[baseAccent] || 0) >= 2
   const anyVoice = Object.values(accentCounts).some(count => count > 0)
   const retestIds = selectedOrdered.length ? selectedOrdered : undefined
-  const retestCount = selectedOrdered.length || defaultScopeIds.length || stats.resolved
 
   const shrink = useMemo(() => shrinkPreview(lab.state), [lab.state])
   const mixed = useMemo(
@@ -377,14 +386,10 @@ export default function SettlementView({ lab, onTab }) {
     const target = allItems.find(item => !item.firstCorrect)
     if (!target) return
     setFilter('all')
-    const run = () => {
+    requestAnimationFrame(() => {
       const el = rowRefs.current[target.wordId]
-      el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      setFlashId(target.wordId)
-      if (flashTimer.current) clearTimeout(flashTimer.current)
-      flashTimer.current = setTimeout(() => setFlashId(null), 1600)
-    }
-    requestAnimationFrame(() => requestAnimationFrame(run))
+      el?.scrollIntoView({ block: 'nearest' })
+    })
   }
 
   function submitModalCopy() {
@@ -396,16 +401,17 @@ export default function SettlementView({ lab, onTab }) {
   }
 
   const scoreHead = stats.partial ? '阶段结算' : `${stats.complete ? '完成' : '已练'}`
+  const primaryLabel = activeScopeIds.length
+    ? stats.partial
+      ? (selectedOrdered.length ? `强化所选 ${selectedOrdered.length} 词` : `强化错词 ${activeScopeIds.length} 词`)
+      : `重练错词 ${activeScopeIds.length} 词`
+    : '完成'
 
   return (
     <section className="settle" aria-label={`第 ${round.no} 轮结算`}>
       <header className="settle-head">
         <div className="settle-head-main">
-          <p className="settle-eyebrow">
-            第 {round.no} 轮 · {round.mode === 'test' ? '测试' : '练习'}
-            {round.note ? ` · ${round.note}` : ''}
-            {stats.partial ? ' · 先练到这里' : ''}
-          </p>
+
           <h2 className="settle-title">
             第 {round.no} 轮{scoreHead}
             <span className="settle-score">{stats.resolved} <i>/</i> {stats.total}</span>
@@ -416,6 +422,8 @@ export default function SettlementView({ lab, onTab }) {
             首答错误 <b>{stats.firstWrong}</b>
             <span> · </span>
             其中已订正 <b>{stats.corrected}</b>
+            <span> · </span>
+            待练 <b>{defaultScopeIds.length}</b>
             {stats.slow > 0 && <><span> · </span>慢答 <b>{stats.slow}</b></>}
             {stats.skipped > 0 && <><span> · </span>跳过 <b>{stats.skipped}</b></>}
             {stats.audioPending > 0 && <><span> · </span>音频待核 <b>{stats.audioPending}</b></>}
@@ -444,7 +452,7 @@ export default function SettlementView({ lab, onTab }) {
           <span>
             已跟写 <b>{followBanner.count}</b> 词
             {followBanner.scopeIds.length > followBanner.count ? `（范围 ${followBanner.scopeIds.length} 词）` : ''}
-            {' · '}现在盲听 {followBanner.scopeIds.length} 词，或混合复测、收工。跟写不计入盲听成绩。
+            {' · '}现在盲听 {followBanner.scopeIds.length} 词
           </span>
           <div className="settle-banner-actions">
             <button type="button" className="dlab-btn primary" onClick={() => lab.startRetestRound(followBanner.scopeIds)}>
@@ -459,392 +467,423 @@ export default function SettlementView({ lab, onTab }) {
         </div>
       )}
 
-      <div className="settle-replay" aria-label="回听工具栏">
-        <button
-          type="button"
-          className="dlab-btn primary settle-listen-main"
-          onClick={() => (playerRef.current.active ? toggleContinuous() : startContinuous())}
-        >
-          {player.active && !player.paused ? '⏸ 暂停' : `▶ ${queueLabel}`}
-        </button>
-        {player.active && (
-          <>
-            <button type="button" className="dlab-btn subtle" onClick={() => stepContinuous(-1)} aria-label="上一个">⏮ 上一个</button>
-            <button type="button" className="dlab-btn subtle" onClick={() => stepContinuous(1)} aria-label="下一个">⏭ 下一个</button>
-          </>
-        )}
-        <label className="settle-field">
-          <span>语速</span>
-          <select aria-label="连听语速" value={String(listenRate)} onChange={event => setListenRate(Number(event.target.value))}>
-            {[0.85, 1, 1.25].map(value => <option key={value} value={String(value)}>{value === 1 ? '原速 1.0×' : `${value.toFixed(2)}×`}</option>)}
-          </select>
-        </label>
-        <label className="settle-field">
-          <span>每词</span>
-          <select aria-label="连听每词遍数" value={String(listenPasses)} onChange={event => setListenPasses(Number(event.target.value))}>
-            {[1, 2, 3].map(value => <option key={value} value={String(value)}>{value} 遍</option>)}
-          </select>
-        </label>
-        <label className="settle-field" title="顺播或乱序连听，跟随当前筛选">
-          <input type="checkbox" aria-label="连听乱序" checked={listenShuffle} onChange={event => setListenShuffle(event.target.checked)} />
-          <span>乱序</span>
-        </label>
-        <span className="settle-replay-hint">点喇叭只试听；点词或勾选后操作。展开的行由跟写面板独占播放。</span>
-        <div className="settle-copy" role="group" aria-label="复制工具">
-          <button type="button" className="dlab-btn subtle" onClick={copyPlain} disabled={!copyItems.length}>复制纯词表</button>
-          <button type="button" className="dlab-btn subtle" onClick={copyPairs} disabled={!copyItems.length}>复制错拼对照</button>
-          <button type="button" className="dlab-btn subtle" onClick={openAiCopy} disabled={!copyItems.length}>复制给 AI…</button>
-        </div>
-      </div>
-
-      {!stats.partial && (
-        <div className="settle-next-inline" aria-label="下一轮选择">
-          <div className="settle-next-head">
-            <span className="settle-cap">下一轮怎么选</span>
-            <div className="dlab-seg" role="group" aria-label="下一轮策略">
-              <button type="button" aria-pressed={nextMode === 'shrink'} onClick={() => setNextMode('shrink')}>越刷越少</button>
-              <button type="button" aria-pressed={nextMode === 'mixed'} onClick={() => setNextMode('mixed')}>混合乱序</button>
-            </div>
-            <span className="settle-next-desc">
-              {nextMode === 'shrink'
-                ? '只重听写还没独立答对的词，每轮重新打乱、不补词；清零即结束。'
-                : '待练词 + 最近新学 + 已会词，打乱成一轮；作答时不显示类别，结算再揭晓并分开报分。'}
-            </span>
-            <label className="settle-field" title="下轮基准 10 → 8 → 6 秒，实际上下限同步平移">
-              <span>下轮基准</span>
-              <select
-                aria-label="下轮基准秒数"
-                value={String(settings.base)} 
-                onChange={event => {
-                  const nextBase = Number(event.target.value)
-                  const delta = nextBase - Number(settings.base)
-                  if (!Number.isFinite(delta) || delta === 0) return
-                  lab.updateSettings({ base: nextBase, min: Math.max(2, Number(settings.min) + delta), max: Number(settings.max) + delta })
-                  lab.notify(`下轮基准 ${nextBase} 秒：下限 ${Math.max(2, Number(settings.min) + delta)} 秒、上限 ${Number(settings.max) + delta} 秒（同步平移）。`, 'info')
-                }}
-              >
-                {[...new Set([10, 8, 6, Number(settings.base)])].sort((a, b) => b - a).map(value => (
-                  <option key={value} value={String(value)}>{value} 秒</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {nextMode === 'shrink' ? (
-            <div className="settle-next-body">
-              <div className="settle-preview">
-                <strong>{shrink.entries.length} 词</strong>
-                <span>待练 {shrink.entries.length}</span>
-                <span>{shrink.entries.length ? estimateText(shrink.entries, settings) : '—'}</span>
-              </div>
-              {lab.state.shrinkStall >= 1 && shrink.entries.length > 0 && (
-                <p className="settle-hint warn">连续两轮没有减少：建议换「混合乱序」或明天继续，仍可手动再练。</p>
-              )}
-              {!shrink.entries.length && <p className="settle-hint">待练错词已清零。可以混合复测、自由试听或直接完成。</p>}
-              <button
-                type="button"
-                className="dlab-btn primary"
-                disabled={!shrink.entries.length}
-                onClick={() => lab.startShrinkRound()}
-              >
-                开始越刷越少 · {shrink.entries.length} 词
-              </button>
-            </div>
-          ) : (
-            <div className="settle-next-body">
-              <div className="settle-preview">
-                <strong>{mixed.all.length} 词</strong>
-                <span>目标 {mixed.targetIds.length} + 新学 {mixed.newWords.length} + 已会 {mixed.knownWords.length}</span>
-                <span>{mixed.all.length ? estimateText(mixed.all, settings) : '—'}</span>
-              </div>
-              <div className="settle-mix-controls">
-                <label className="settle-field">
-                  <span>最近新学</span>
-                  <select aria-label="新学词数量" value={String(newCount)} onChange={event => setNewCount(Number(event.target.value))}>
-                    {[0, 1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{n}{n > mixed.available.fresh ? `（只有 ${mixed.available.fresh}）` : ''}</option>)}
-                  </select>
-                </label>
-                <label className="settle-field">
-                  <span>已会词</span>
-                  <select aria-label="已会词数量" value={String(knownCount)} onChange={event => setKnownCount(Number(event.target.value))}>
-                    {[0, 1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{n}{n > mixed.available.known ? `（只有 ${mixed.available.known}）` : ''}</option>)}
-                  </select>
-                </label>
-              </div>
-              {(mixed.shortfall.new > 0 || mixed.shortfall.known > 0 || mixed.targetIds.length === 0) && (
-                <p className="settle-hint">
-                  来源不足就缩短：
-                  {mixed.shortfall.new > 0 && ` 最近新学少 ${mixed.shortfall.new} 个（近七天学过的非目标词只有 ${mixed.available.fresh} 个）`}
-                  {mixed.shortfall.known > 0 && ` 已会词少 ${mixed.shortfall.known} 个（可抽 ${mixed.available.known} 个）`}
-                  {mixed.targetIds.length === 0 && ' 待练目标是 0，可在左侧勾选错词或先完成听写'}
-                  。来源不足不补重复项。
-                </p>
-              )}
-              <button
-                type="button"
-                className="dlab-btn primary"
-                disabled={!mixed.all.length}
-                onClick={() => lab.startMixedRound({ newCount, knownCount })}
-              >
-                确认并开始混合乱序 · {mixed.all.length} 词
-              </button>
-              <p className="settle-fineprint">混入词出错只提供勾选，不会自动扩大原任务；目标词与混入词分开报分。</p>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="settle-toolbar">
-        <div className="settle-filters" role="tablist" aria-label="结算筛选">
-          {FILTERS.map(tab => {
-            const count = tab.id === 'all' ? stats.resolved : tab.id === 'wrong' ? stats.firstWrong : tab.id === 'slow' ? stats.slow : stats.audioPending
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={filter === tab.id}
-                className="settle-filter"
-                onClick={() => setFilter(tab.id)}
-              >
-                {tab.label} <b>{count}</b>
-              </button>
-            )
-          })}
-        </div>
-        {stats.firstWrong > 0 && (
-          <button type="button" className="dlab-btn subtle" onClick={jumpToFirstWrong}>跳到首个错词 ↓</button>
-        )}
-      </div>
-
-      <div className="settle-selection">
-        <button
-          type="button"
-          className="dlab-btn primary"
-          onClick={handlePrimary}
-        >
-          {activeScopeIds.length
-            ? (selectedOrdered.length ? `强化所选 ${selectedOrdered.length} 词` : `强化错词 ${defaultScopeIds.length} 词`)
-            : '完成'}
-        </button>
-        {selectedOrdered.length > 0 && (
-          <button type="button" className="dlab-btn ghost" onClick={() => setSelected(new Set())}>清空选择（恢复错词范围）</button>
-        )}
-        <span className="settle-selection-note">
-          {activeScopeIds.length
-            ? `范围：${selectedOrdered.length ? '勾选的词' : '本轮首答错及跳过，排除手滑、音频待核与已移出'}（${activeScopeIds.length}）· 默认每词写对 3 遍，可改 1/5/∞`
-            : '无错词：可直接完成，仍可自由试听、勾选任意行练习或混合复测。'}
-        </span>
-        {round.origin === 'mixed' && (() => {
-          const mixedWrongIds = round.mixedIds.filter(id => {
-            const item = round.items.find(entry => entry.wordId === id)
-            return item && item.resolved && !item.firstCorrect && selected.has(id)
-          })
-          if (!mixedWrongIds.length || round.targetIds.includes(mixedWrongIds[0])) return null
-          return (
-            <button type="button" className="dlab-btn subtle" onClick={() => lab.addMixedToQueue(mixedWrongIds)}>
-              把选中的 {mixedWrongIds.length} 个混入错词加入下轮目标
-            </button>
-          )
-        })()}
-      </div>
-
-      <div className="settle-grid">
-        <div className="settle-list-col">
-          <ol className="settle-list" aria-label="本轮已答词条">
-            {filteredRows.length === 0 && (
-              <li className="settle-empty">
-                {filter === 'audio' ? '没有音频待核的样本。' : filter === 'slow' ? '本轮没有慢答。' : filter === 'wrong' ? '本轮没有错词。' : '还没有已答记录。'}
-              </li>
-            )}
-            {filteredRows.map(item => {
-              const i = round.items.indexOf(item)
-              const tag = itemTag(item, settings)
-              const fav = (lab.state.favorites || []).includes(item.wordId)
-              const wrong = !item.firstCorrect && !item.skipped
-              const historyWrongs = pastWrongs(lab.state.rounds, item.wordId, round.id)
-              const partner = partnerOf(item)
-              const isExpanded = expandedWord === item.wordId
-              const canRemove = !item.firstCorrect || item.removedFromNext
-              const scopeIndex = followScope.indexOf(item.wordId)
-              const isMixedRound = round.origin === 'mixed'
-              const diag = diagnoseWithState(lab.state, round, item)
+      <div className="settle-controls">
+        <div className="settle-toolbar">
+          <div className="settle-filters" role="tablist" aria-label="结算筛选">
+            {FILTERS.map(tab => {
+              const count = tab.id === 'all' ? stats.resolved : tab.id === 'wrong' ? stats.firstWrong : tab.id === 'timeout' ? timeoutItems.length : tab.id === 'slow' ? stats.slow : stats.audioPending
               return (
-                <li
-                  key={item.wordId}
-                  ref={el => { if (el) rowRefs.current[item.wordId] = el; else delete rowRefs.current[item.wordId] }}
-                  className={`settle-row${isExpanded ? ' is-expanded' : ''}${flashId === item.wordId ? ' is-flash' : ''}${item.removedFromNext ? ' is-removed' : ''}`}
-                  data-settle-word={item.wordId}
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === tab.id}
+                  className="settle-filter"
+                  onClick={() => setFilter(tab.id)}
                 >
-                  <div className="settle-row-head">
-                    <input
-                      type="checkbox"
-                      className="settle-check"
-                      aria-label={`选择 ${item.word}`}
-                      checked={selected.has(item.wordId)}
-                      onChange={event => {
-                        setSelected(prev => {
-                          const next = new Set(prev)
-                          if (event.target.checked) next.add(item.wordId)
-                          else next.delete(item.wordId)
-                          return next
-                        })
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="settle-row-main"
-                      aria-expanded={isExpanded}
-                      aria-label={`${isExpanded ? '收起' : '展开跟写'} ${item.word}`}
-                      onClick={() => openFollowRow(item)}
-                    >
-                      <span className="settle-idx">{pad2(i + 1)}</span>
-                      <span className="settle-answer">
-                        <span className="settle-answer-line">
-                          {wrong ? (
-                            <>
-                              <s className="dlab-wrong">{item.firstAnswer || '（空）'}</s>
-                              <span className="dlab-arrow-sep" aria-hidden="true"> → </span>
-                              <strong className="dlab-correct">{item.word}</strong>
-                            </>
-                          ) : (
-                            <strong className="dlab-correct">{item.word}</strong>
-                          )}
-                        </span>
-                        <span className="settle-answer-meta">
-                          {item.meaning && <span className="dlab-meaning">{item.meaning}</span>}
-                          {isMixedRound && (
-                            <span className="settle-badge mixed">{(round.targetIds || []).includes(item.wordId) ? '目标词' : '混入词'}</span>
-                          )}
-                          {item.removedFromNext && <span className="settle-badge removed">已移出下轮</span>}
-                          {item.cause && <span className="settle-badge cause">{item.cause}</span>}
-                          {item.audioSuspect && <span className="settle-badge audio">音频待核 · 已隔离</span>}
-                          {item.early && <span className="settle-badge">提前完成</span>}
-                          {consecutiveFailures(lab.state.rounds, round, item.wordId) >= 3 && (
-                            <span className="settle-badge warn" title="同词跨三轮独立首答失败：建议展开跟写三遍（可跳过）">
-                              连续 {consecutiveFailures(lab.state.rounds, round, item.wordId)} 轮首答失败
-                            </span>
-                          )}
-                          {historyWrongs.length > 0 && (
-                            <span className="settle-history" title={`历史错拼：${historyWrongs.map(h => h.text).join('、')}`}>
-                              历史错拼：{historyWrongs.slice(-2).map(h => h.text).join('、')}{historyWrongs.length > 2 ? ` 等 ${historyWrongs.length} 次` : ''}
-                            </span>
-                          )}
-                          {diag && (
-                            <span className={`settle-diagnosis tone-${diag.type}`} title={diag.reason}>
-                              诊断：{diag.label} → 建议：{diag.action}
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                      <span className="settle-tag dlab-tag" data-tone={tag.tone}>{tag.label}</span>
-                    </button>
-                    <div className="settle-row-side">
-                      {!isExpanded && (
-                        <div className="settle-listen" role="group" aria-label={`${item.word} 的试听与对听`}>
-                          <button type="button" className="dlab-icon-btn" aria-label={`播放原音 ${item.word}`} onClick={() => rowPlay(item)}>▶ 原音</button>
-                          {ACCENTS.map(acc => {
-                            const missing = !accentCounts[acc.lang]
-                            return (
-                              <button
-                                key={acc.lang}
-                                type="button"
-                                className="settle-accent"
-                                disabled={missing}
-                                title={missing ? `${acc.label}声线缺失` : `用${acc.label}对听 ${item.word}`}
-                                aria-label={`${acc.label}对听 ${item.word}`}
-                                onClick={() => rowPlay(item, acc.lang)}
-                              >
-                                {acc.short}
-                              </button>
-                            )
-                          })}
-                          {partner && (
-                            <button type="button" className="settle-accent" title={`${item.word} / ${partner}`} onClick={() => rowPlayPair(item)}>⇄ 相近词</button>
-                          )}
-                        </div>
-                      )}
-                      <div className="settle-row-side2">
-                        {wrong && (
-                          <button
-                            type="button"
-                            className="dlab-icon-btn settle-mnemonic-btn"
-                            aria-expanded={mnemonicWord === item.wordId}
-                            aria-label={`${mnemonicWord === item.wordId ? '收起' : '查看'} ${item.word} 的拼写助记`}
-                            onClick={() => setMnemonicWord(mnemonicWord === item.wordId ? null : item.wordId)}
-                          >
-                            助记
-                          </button>
-                        )}
-                        {diag && ['follow', 'pairs', 'sentence', 'budget'].includes(diag.target) && (
-                          <button type="button" className="dlab-icon-btn settle-diagnose-btn" onClick={() => runDiagnosis(item, diag)} title={diag.reason}>
-                            按建议练
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="dlab-star"
-                          aria-pressed={fav}
-                          aria-label={fav ? `取消收藏 ${item.word}` : `收藏 ${item.word}`}
-                          onClick={() => lab.toggleFavorite(item.wordId)}
-                        >
-                          {fav ? '★' : '☆'}
-                        </button>
-                        {canRemove && (
-                          <button type="button" className="dlab-icon-btn" onClick={() => lab.toggleRemoved(item.wordId)}>
-                            {item.removedFromNext ? '撤销移出' : '移出下轮'}
-                          </button>
-                        )}
-                        {item.audioSuspect && (
-                          <button type="button" className="dlab-icon-btn" onClick={() => lab.undoAudioReport(item.wordId)}>撤销报告</button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {mnemonicWord === item.wordId && (
-                    <MnemonicPanel lab={lab} item={item} onClose={() => setMnemonicWord(null)} />
-                  )}
-
-                  {isExpanded && (
-                    <div className="settle-follow">
-                      <FollowWritePanel
-                        key={`${round.id}-${item.wordId}-${scopeIndex}`}
-                        lab={lab}
-                        round={round}
-                        item={item}
-                        scope={followScope}
-                        scopeIndex={Math.max(0, scopeIndex)}
-                        onAdvance={handleFollowAdvance}
-                        onExit={exitFollow}
-                        onCopy={copyText}
-                        defaultStages={consecutiveFailures(lab.state.rounds, round, item.wordId) >= 3}
-                      />
-                    </div>
-                  )}
-                </li>
+                  {tab.label} <b>{count}</b>
+                </button>
               )
             })}
-          </ol>
+          </div>
+          {stats.firstWrong > 0 && (
+            <button type="button" className="dlab-btn ghost settle-jump" onClick={jumpToFirstWrong}>跳到首个错词 ↓</button>
+          )}
         </div>
 
-        <aside className="settle-side" aria-label="重听写与换声复测">
-          {!stats.partial && (
-            <div className="settle-card">
-              <h3>直接重听写</h3>
-              <p>跳过跟写，用本轮错词直接开一轮无提示听写（测试模式，结束后统一揭晓）。</p>
-              <button type="button" className="dlab-btn subtle" onClick={() => lab.startRetestRound(retestIds)} disabled={!stats.resolved}>
-                ▶ 直接重听写 · {retestCount} 词
+        <div className="settle-action-row">
+          <div className="settle-selection" aria-label="主要操作">
+            <button
+              type="button"
+              className="dlab-btn primary"
+              onClick={handlePrimaryDirect}
+              title={activeScopeIds.length && !stats.partial ? '直接重听写：盲听所选/错词，结束后统一揭晓' : undefined}
+            >
+              {primaryLabel}
+            </button>
+            {!stats.partial && activeScopeIds.length > 0 && (
+              <button type="button" className="dlab-btn subtle" onClick={handlePrimaryFollow}>
+                {selectedOrdered.length ? `强化所选 ${selectedOrdered.length} 词` : `强化错词 ${activeScopeIds.length} 词`}
               </button>
-              {!defaultScopeIds.length && !selectedOrdered.length && stats.resolved > 0 && (
-                <p className="settle-fineprint">当前没有错词：将盲听本轮已答的 {stats.resolved} 个词。</p>
+            )}
+            {!stats.partial && (
+              <button
+                type="button"
+                className="dlab-btn subtle"
+                disabled={!allScopeIds.length}
+                onClick={() => lab.startRetestRound(allScopeIds)}
+              >
+                原组再练 {allScopeIds.length} 词
+              </button>
+            )}
+            {selectedOrdered.length > 0 && (
+              <button type="button" className="dlab-btn ghost" onClick={() => setSelected(new Set())}>清空选择</button>
+            )}
+            {round.origin === 'mixed' && (() => {
+              const mixedWrongIds = round.mixedIds.filter(id => {
+                const item = round.items.find(entry => entry.wordId === id)
+                return item && item.resolved && !item.firstCorrect && selected.has(id)
+              })
+              if (!mixedWrongIds.length || round.targetIds.includes(mixedWrongIds[0])) return null
+              return (
+                <button type="button" className="dlab-btn subtle" onClick={() => lab.addMixedToQueue(mixedWrongIds)}>
+                  把选中的 {mixedWrongIds.length} 个混入错词加入下轮目标
+                </button>
+              )
+            })()}
+          </div>
+
+          <div className="settle-replay" aria-label="回听工具栏">
+            <button
+              type="button"
+              className="dlab-btn primary settle-listen-main"
+              onClick={() => (playerRef.current.active ? toggleContinuous() : startContinuous())}
+            >
+              {player.active && !player.paused ? '⏸ 暂停' : `▶ ${queueLabel}`}
+            </button>
+            {player.active && (
+              <>
+                <button type="button" className="dlab-btn subtle" onClick={() => stepContinuous(-1)} aria-label="上一个">⏮</button>
+                <button type="button" className="dlab-btn subtle" onClick={() => stepContinuous(1)} aria-label="下一个">⏭</button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <ol className="settle-list" aria-label="本轮已答词条">
+        {filteredRows.length === 0 && (
+          <li className="settle-empty">
+            {filter === 'audio' ? '没有音频待核的样本。' : filter === 'slow' ? '本轮没有慢答。' : filter === 'timeout' ? '本轮没有超时。' : filter === 'wrong' ? '本轮没有错词。' : '还没有已答记录。'}
+          </li>
+        )}
+        {filteredRows.map(item => {
+          const i = round.items.indexOf(item)
+          const tag = itemTag(item, settings)
+          const fav = (lab.state.favorites || []).includes(item.wordId)
+          const wrong = !item.firstCorrect && !item.skipped
+          const historyWrongs = pastWrongs(lab.state.rounds, item.wordId, round.id)
+          const partner = partnerOf(item)
+          const isExpanded = expandedWord === item.wordId
+          const isCauseOpen = causeWord === item.wordId
+          const canRemove = !item.firstCorrect || item.removedFromNext
+          const canCause = !item.firstCorrect || !!item.cause || !!item.audioSuspect
+          const scopeIndex = followScope.indexOf(item.wordId)
+          const isMixedRound = round.origin === 'mixed'
+          const streak = consecutiveFailures(lab.state.rounds, round, item.wordId)
+          const meaning = meaningOf(item)
+          const hasMeta = Boolean(isMixedRound || item.removedFromNext || item.cause || item.audioSuspect || item.early || streak >= 3 || historyWrongs.length > 0)
+          return (
+            <li
+              key={item.wordId}
+              ref={el => { if (el) rowRefs.current[item.wordId] = el; else delete rowRefs.current[item.wordId] }}
+              className={`settle-row${isExpanded ? ' is-expanded' : ''}${item.removedFromNext ? ' is-removed' : ''}`}
+              data-settle-word={item.wordId}
+            >
+              <div className="settle-row-head">
+                <input
+                  type="checkbox"
+                  className="settle-check"
+                  aria-label={`选择 ${item.word}`}
+                  checked={selected.has(item.wordId)}
+                  onChange={event => {
+                    setSelected(prev => {
+                      const next = new Set(prev)
+                      if (event.target.checked) next.add(item.wordId)
+                      else next.delete(item.wordId)
+                      return next
+                    })
+                  }}
+                />
+                <button
+                  type="button"
+                  className="settle-row-main"
+                  aria-expanded={isExpanded}
+                  aria-label={`${isExpanded ? '收起' : '展开跟写'} ${item.word}`}
+                  onClick={() => openFollowRow(item)}
+                >
+                  <span className="settle-idx">{pad2(i + 1)}</span>
+                  <span className="settle-answer">
+                    <span className="settle-answer-line">
+                      {wrong ? (
+                        <InlineDiff word={item.word} typed={item.firstAnswer} />
+                      ) : (
+                        <strong className="dlab-correct">{item.word}</strong>
+                      )}
+                      {meaning && <span className="dlab-meaning settle-meaning">{meaning}</span>}
+                    </span>
+                    {hasMeta && (
+                      <span className="settle-answer-meta">
+                        {isMixedRound && (
+                          <span className="settle-badge mixed">{(round.targetIds || []).includes(item.wordId) ? '目标词' : '混入词'}</span>
+                        )}
+                        {item.removedFromNext && <span className="settle-badge removed">已移出下轮</span>}
+                        {item.cause && <span className="settle-badge cause">{item.cause === 'audio' ? '音频可疑' : item.cause}</span>}
+                        {item.audioSuspect && <span className="settle-badge audio">音频待核 · 已隔离</span>}
+                        {item.early && <span className="settle-badge">提前完成</span>}
+                        {streak >= 3 && (
+                          <span className="settle-badge warn" title="同词跨三轮独立首答失败：可展开跟写强化（可跳过）">
+                            连续 {streak} 轮首答失败
+                          </span>
+                        )}
+                        {historyWrongs.length > 0 && (
+                          <span className="settle-history" title={`历史错拼：${historyWrongs.map(h => h.text).join('、')}`}>
+                            历史错拼：{historyWrongs.slice(-2).map(h => h.text).join('、')}{historyWrongs.length > 2 ? ` 等 ${historyWrongs.length} 次` : ''}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </span>
+                  <span className="settle-tag dlab-tag" data-tone={tag.tone}>{tag.label}</span>
+                </button>
+                <div className="settle-row-side">
+                  {!isExpanded && (
+                    <div className="settle-listen" role="group" aria-label={`${item.word} 的试听与对听`}>
+                      <button type="button" className="dlab-icon-btn" aria-label={`播放原音 ${item.word}`} onClick={() => rowPlay(item)}>▶ 原音</button>
+                      {ACCENTS.map(acc => {
+                        const missing = !accentCounts[acc.lang]
+                        return (
+                          <button
+                            key={acc.lang}
+                            type="button"
+                            className="settle-accent"
+                            disabled={missing}
+                            title={missing ? `${acc.label}声线缺失` : `用${acc.label}对听 ${item.word}`}
+                            aria-label={`${acc.label}对听 ${item.word}`}
+                            onClick={() => rowPlay(item, acc.lang)}
+                          >
+                            {acc.short}
+                          </button>
+                        )
+                      })}
+                      {partner && (
+                        <button type="button" className="settle-accent" title={`${item.word} / ${partner}`} onClick={() => rowPlayPair(item)}>⇄ 相近词</button>
+                      )}
+                    </div>
+                  )}
+                  <div className="settle-row-side2">
+                    {wrong && (
+                      <button
+                        type="button"
+                        className="dlab-icon-btn settle-mnemonic-btn"
+                        aria-expanded={mnemonicWord === item.wordId}
+                        aria-label={`${mnemonicWord === item.wordId ? '收起' : '查看'} ${item.word} 的拼写助记`}
+                        onClick={() => setMnemonicWord(mnemonicWord === item.wordId ? null : item.wordId)}
+                      >
+                        助记
+                      </button>
+                    )}
+                    {canCause && (
+                      <button
+                        type="button"
+                        className="dlab-icon-btn settle-cause-btn"
+                        aria-expanded={isCauseOpen}
+                        aria-label={`${isCauseOpen ? '收起' : '标记'} ${item.word} 的错因`}
+                        onClick={() => setCauseWord(isCauseOpen ? null : item.wordId)}
+                      >
+                        {item.cause === 'audio' ? '音频可疑' : item.cause || '错因'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="dlab-star"
+                      aria-pressed={fav}
+                      aria-label={fav ? `取消收藏 ${item.word}` : `收藏 ${item.word}`}
+                      onClick={() => lab.toggleFavorite(item.wordId)}
+                    >
+                      {fav ? '★' : '☆'}
+                    </button>
+                    {canRemove && (
+                      <button type="button" className="dlab-icon-btn" onClick={() => lab.toggleRemoved(item.wordId)}>
+                        {item.removedFromNext ? '撤销移出' : '移出下轮'}
+                      </button>
+                    )}
+                    {item.audioSuspect && (
+                      <button type="button" className="dlab-icon-btn" onClick={() => lab.undoAudioReport(item.wordId)}>撤销报告</button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {isCauseOpen && (
+                <div className="settle-cause-panel" role="group" aria-label={`${item.word} 的错因`}>
+                  <span className="settle-cause-cap">自选错因（可跳过）</span>
+                  <button type="button" className="dlab-btn subtle" onClick={() => openFollowScope([item.wordId],item.wordId)}>跟写这个词</button>
+                  <button type="button" className="dlab-btn ghost" onClick={() => onTab?.('pairs')}>相近词辨音</button>
+                  <button type="button" className="dlab-btn ghost" onClick={() => onTab?.('sentence')}>句子填空</button>
+                  {CAUSES.map(cause => (
+                    <button
+                      key={cause}
+                      type="button"
+                      className="settle-cause-opt"
+                      aria-pressed={item.cause === (cause === '音频可疑' ? 'audio' : cause)}
+                      onClick={() => lab.setCause(item.wordId, cause === '音频可疑' ? 'audio' : cause)}
+                    >
+                      {cause}{item.cause === cause ? ' ✓' : ''}
+                    </button>
+                  ))}
+                  <button type="button" className="dlab-btn ghost" onClick={() => setCauseWord(null)}>跳过</button>
+                  {item.cause && (
+                    <button
+                      type="button"
+                      className="dlab-btn ghost"
+                      onClick={() => {
+                        lab.setCause(item.wordId, item.cause)
+                        setCauseWord(null)
+                      }}
+                    >
+                      清除原因
+                    </button>
+                  )}
+                </div>
               )}
+
+              {mnemonicWord === item.wordId && (
+                <MnemonicPanel lab={lab} item={item} onClose={() => setMnemonicWord(null)} />
+              )}
+
+              {isExpanded && (
+                <div className="settle-follow">
+                  <FollowWritePanel
+                    key={`${round.id}-${item.wordId}-${scopeIndex}`}
+                    lab={lab}
+                    round={round}
+                    item={item}
+                    scope={followScope}
+                    scopeIndex={Math.max(0, scopeIndex)}
+                    onAdvance={handleFollowAdvance}
+                    onExit={exitFollow}
+                    onCopy={copyText}
+                    defaultStages={streak >= 3}
+                  />
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+
+      <div className="settle-lower">
+        {!stats.partial && (
+          <div className="settle-next-inline" aria-label="下一轮选择">
+            <div className="settle-next-head">
+              <span className="settle-cap">下一轮练法</span>
+              <div className="dlab-seg" role="group" aria-label="下一轮策略">
+                <button type="button" aria-pressed={nextMode === 'shrink'} onClick={() => setNextMode('shrink')}>越刷越少</button>
+                <button type="button" aria-pressed={nextMode === 'mixed'} onClick={() => setNextMode('mixed')}>混合乱序</button>
+              </div>
+              <label className="settle-field" title="下轮基准 10 → 8 → 6 秒，实际上下限同步平移">
+                <span>下轮基准</span>
+                <select
+                  aria-label="下轮基准秒数"
+                  value={String(settings.base)}
+                  onChange={event => {
+                    const nextBase = Number(event.target.value)
+                    const delta = nextBase - Number(settings.base)
+                    if (!Number.isFinite(delta) || delta === 0) return
+                    lab.updateSettings({ base: nextBase, min: Math.max(2, Number(settings.min) + delta), max: Number(settings.max) + delta })
+                    lab.notify(`下轮基准 ${nextBase} 秒：下限 ${Math.max(2, Number(settings.min) + delta)} 秒、上限 ${Number(settings.max) + delta} 秒（同步平移）。`, 'info')
+                  }}
+                >
+                  {[...new Set([10, 8, 6, Number(settings.base)])].sort((a, b) => b - a).map(value => (
+                    <option key={value} value={String(value)}>{value} 秒</option>
+                  ))}
+                </select>
+              </label>
             </div>
-          )}
+            {nextMode === 'shrink' ? (
+              <div className="settle-next-body">
+                <div className="settle-preview">
+                  <strong>{shrink.entries.length} 词</strong>
+                  <span>待练 {shrink.entries.length}</span>
+                  <span>{shrink.entries.length ? estimateText(shrink.entries, settings) : '—'}</span>
+                </div>
+                {lab.state.shrinkStall >= 1 && shrink.entries.length > 0 && (
+                  <p className="settle-hint warn">连续两轮没有减少：可换「混合乱序」或明天继续。</p>
+                )}
+                {!shrink.entries.length && <p className="settle-hint">待练错词已清零。</p>}
+                <button
+                  type="button"
+                  className="dlab-btn primary"
+                  disabled={!shrink.entries.length}
+                  onClick={() => lab.startShrinkRound()}
+                >
+                  开始越刷越少 · {shrink.entries.length} 词
+                </button>
+              </div>
+            ) : (
+              <div className="settle-next-body">
+                <div className="settle-preview">
+                  <strong>{mixed.all.length} 词</strong>
+                  <span>目标 {mixed.targetIds.length} + 新学 {mixed.newWords.length} + 已会 {mixed.knownWords.length}</span>
+                  <span>{mixed.all.length ? estimateText(mixed.all, settings) : '—'}</span>
+                </div>
+                <div className="settle-mix-controls">
+                  <label className="settle-field">
+                    <span>最近新学</span>
+                    <select aria-label="新学词数量" value={String(newCount)} onChange={event => setNewCount(Number(event.target.value))}>
+                      {[0, 1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{n}{n > mixed.available.fresh ? `（只有 ${mixed.available.fresh}）` : ''}</option>)}
+                    </select>
+                  </label>
+                  <label className="settle-field">
+                    <span>已会词</span>
+                    <select aria-label="已会词数量" value={String(knownCount)} onChange={event => setKnownCount(Number(event.target.value))}>
+                      {[0, 1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{n}{n > mixed.available.known ? `（只有 ${mixed.available.known}）` : ''}</option>)}
+                    </select>
+                  </label>
+                </div>
+                {(mixed.shortfall.new > 0 || mixed.shortfall.known > 0 || mixed.targetIds.length === 0) && (
+                  <p className="settle-hint">
+                    来源不足就缩短：
+                    {mixed.shortfall.new > 0 && ` 最近新学少 ${mixed.shortfall.new} 个（近七天学过的非目标词只有 ${mixed.available.fresh} 个）`}
+                    {mixed.shortfall.known > 0 && ` 已会词少 ${mixed.shortfall.known} 个（可抽 ${mixed.available.known} 个）`}
+                    {mixed.targetIds.length === 0 && ' 待练目标是 0，可在左侧勾选错词或先完成听写'}
+                    。来源不足不补重复项。
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="dlab-btn primary"
+                  disabled={!mixed.all.length}
+                  onClick={() => lab.startMixedRound({ newCount, knownCount })}
+                >
+                  确认并开始混合乱序 · {mixed.all.length} 词
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="settle-advanced" aria-label="更多操作">
+          <div className="settle-advanced-group">
+            <span className="settle-cap">连听设置</span>
+            <label className="settle-field">
+              <span>语速</span>
+              <select aria-label="连听语速" value={String(listenRate)} onChange={event => setListenRate(Number(event.target.value))}>
+                {[0.85, 1, 1.25].map(value => <option key={value} value={String(value)}>{value === 1 ? '原速 1.0×' : `${value.toFixed(2)}×`}</option>)}
+              </select>
+            </label>
+            <label className="settle-field">
+              <span>每词</span>
+              <select aria-label="连听每词遍数" value={String(listenPasses)} onChange={event => setListenPasses(Number(event.target.value))}>
+                {[1, 2, 3].map(value => <option key={value} value={String(value)}>{value} 遍</option>)}
+              </select>
+            </label>
+            <label className="settle-field" title="顺播或乱序连听，跟随当前筛选">
+              <input type="checkbox" aria-label="连听乱序" checked={listenShuffle} onChange={event => setListenShuffle(event.target.checked)} />
+              <span>乱序</span>
+            </label>
+          </div>
+
+          <div className="settle-copy" role="group" aria-label="复制工具">
+            <button type="button" className="dlab-btn subtle" onClick={copyPlain} disabled={!copyItems.length}>复制纯词表</button>
+            <button type="button" className="dlab-btn subtle" onClick={copyPairs} disabled={!copyItems.length}>复制错拼对照</button>
+            <button type="button" className="dlab-btn subtle" onClick={openAiCopy} disabled={!copyItems.length}>复制给 AI…</button>
+          </div>
 
           {!stats.partial && (
-            <div className="settle-card">
-              <h3>换声复测</h3>
-              <p>测试新开一轮，结束后全部揭晓。先听原音建立印象，再换一个因素复测；看过答案后的回练单独记录，不计入独立首答。</p>
+            <div className="settle-voice" aria-label="换声复测">
+              <span className="settle-cap">换声复测</span>
               <div className="settle-voice-grid">
                 <button
                   type="button"
@@ -882,20 +921,11 @@ export default function SettlementView({ lab, onTab }) {
                   限时挑战 · 0.8×
                 </button>
               </div>
-              <p className="settle-fineprint">口语辨析只在有可用声线时开放；缺失的口音不会冒充存在。</p>
             </div>
           )}
 
-          <div className="settle-card">
-            <h3>结束这一轮</h3>
-            <p>
-              {stats.partial
-                ? `先练到这里只统计已答的 ${stats.resolved} 题；结束并保存会放弃剩余 ${remaining} 个未练词，完整记录仍可回看。`
-                : '结束后本轮记录进入历史，可在「复习计划」里逐轮回看、试听每轮全部词。'}
-            </p>
-            <button type="button" className="dlab-btn ghost" onClick={() => lab.endAndSave()}>结束并保存</button>
-          </div>
-        </aside>
+          <button type="button" className="dlab-btn ghost settle-finish" onClick={() => lab.endAndSave()}>结束并保存</button>
+        </div>
       </div>
 
       {modal?.type === 'ai' && (
