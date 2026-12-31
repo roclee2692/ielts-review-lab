@@ -249,7 +249,9 @@ export default function DictationLab() {
     <div className={`dlab desk${live || speedLive ? ' is-live' : ''}`}>
       {!live && !speedLive && (
         <header className="desk-top">
-          <nav className="desk-tabs" aria-label="听写首页">
+          <div className="desk-heading">
+            <h1>听写</h1>
+            <nav className="desk-tabs" aria-label="听写首页">
             <button
               type="button"
               className="desk-tab"
@@ -262,7 +264,8 @@ export default function DictationLab() {
               aria-current={!panel && homeTab === 'history' ? 'page' : undefined}
               onClick={() => goHome('history')}
             >记录</button>
-          </nav>
+            </nav>
+          </div>
           <div className="desk-controls">
             {!['speed','keys','pronounce'].includes(panel) && <label className="desk-accent">
               <span>口音</span>

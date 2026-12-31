@@ -138,3 +138,6 @@ html:has(.dlab.desk), body:has(.dlab.desk) {overscroll-behavior-y:none}
   .desk .rh-head {flex-direction:column;align-items:flex-start}
   .desk .rh-picker {width:100%}
 }
+
+.desk-heading {display:flex;gap:14px;align-items:center}
+.dlab.desk .desk-heading h1 {font-size:17px;line-height:1.4;font-weight:680;letter-spacing:.01em}
